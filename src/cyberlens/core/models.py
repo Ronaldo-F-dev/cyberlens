@@ -1,0 +1,82 @@
+"""Core data models shared by scanners, the engine, and the reporting layer."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+_SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+
+
+class Severity(str, Enum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+    INFO = "INFO"
+
+    @property
+    def sort_key(self) -> int:
+        return _SEVERITY_ORDER[self.value]
+
+    @property
+    def color(self) -> str:
+        """Hex color used by the report template, matching the sample PDF palette."""
+        return {
+            Severity.CRITICAL: "#c0392b",
+            Severity.HIGH: "#e67e22",
+            Severity.MEDIUM: "#d4ac0d",
+            Severity.LOW: "#2980b9",
+            Severity.INFO: "#7f8c8d",
+        }[self]
+
+
+class Finding(BaseModel):
+    id: str
+    title: str
+    severity: Severity
+    cvss_vector: str | None = None
+    cvss_score: float | None = None
+    cwe: str | None = None
+    description: str
+    evidence: str | None = None
+    impact: str | None = None
+    remediation: str | None = None
+    affected_endpoint: str | None = None
+    scanner: str = Field(description="Name of the scanner module that produced this finding")
+
+
+class PassedControl(BaseModel):
+    label: str
+    detail: str
+    scanner: str
+
+
+class ScanResult(BaseModel):
+    target: str
+    ip: str | None = None
+    scan_date: str
+    tech_fingerprint: dict[str, str] = Field(default_factory=dict)
+    findings: list[Finding] = Field(default_factory=list)
+    passed_controls: list[PassedControl] = Field(default_factory=list)
+    errors: list[str] = Field(
+        default_factory=list, description="Non-fatal scanner errors (e.g. timeouts)"
+    )
+
+    @property
+    def severity_counts(self) -> dict[str, int]:
+        counts = {s.value: 0 for s in Severity}
+        for finding in self.findings:
+            counts[finding.severity.value] += 1
+        return counts
+
+    @property
+    def max_severity(self) -> Severity:
+        if not self.findings:
+            return Severity.INFO
+        return min((f.severity for f in self.findings), key=lambda s: s.sort_key)
+
+    @property
+    def findings_sorted(self) -> list[Finding]:
+        return sorted(self.findings, key=lambda f: f.severity.sort_key)
