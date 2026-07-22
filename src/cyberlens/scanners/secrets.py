@@ -9,17 +9,15 @@ import httpx
 
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
+from cyberlens.core.patterns import SECRET_PATTERNS, mask
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
-# (label, regex, cwe, score)
-_SECRET_PATTERNS: list[tuple[str, re.Pattern, str, float]] = [
-    ("Stripe secret key", re.compile(r"sk_(live|test)_[A-Za-z0-9]{4,}"), "CWE-209", 7.5),
-    ("AWS access key", re.compile(r"AKIA[0-9A-Z]{16}"), "CWE-209", 8.6),
-    ("Generic private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "CWE-209", 9.1),
-    ("Google API key", re.compile(r"AIza[0-9A-Za-z\-_]{35}"), "CWE-209", 7.5),
-]
-
-_STACK_TRACE_MARKERS = ("Traceback (most recent call last)", "at Object.<anonymous>", "\\.js:\\d+:\\d+", "Fatal error:")
+_STACK_TRACE_MARKERS = (
+    r"Traceback \(most recent call last\)",
+    r"at Object\.<anonymous>",
+    r"\.js:\d+:\d+",
+    r"Fatal error:",
+)
 _UNSUPPORTED_METHOD_PROBE_PATH = "/api/v1/admin/dashboard"
 
 
@@ -53,12 +51,12 @@ class SecretsScanner(BaseScanner):
         self, ctx: ScanContext, body: str, url: str, output: ScannerOutput
     ) -> bool:
         found_any = False
-        for label, pattern, cwe, score in _SECRET_PATTERNS:
+        for label, pattern, cwe, score in SECRET_PATTERNS:
             match = pattern.search(body)
             if not match:
                 continue
             found_any = True
-            masked = _mask(match.group(0))
+            masked = mask(match.group(0))
             output.findings.append(
                 Finding(
                     id=f"secrets-leak-{label.lower().replace(' ', '-')}",
@@ -132,9 +130,3 @@ class SecretsScanner(BaseScanner):
             )
             return True
         return False
-
-
-def _mask(value: str) -> str:
-    if len(value) <= 8:
-        return "*" * len(value)
-    return f"{value[:6]}{'*' * (len(value) - 10)}{value[-4:]}"
