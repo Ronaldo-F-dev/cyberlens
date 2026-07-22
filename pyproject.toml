@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cyberlens"
+version = "0.1.0"
+description = "CyberLens — automated web/API security scanner producing professional pentest-style PDF reports"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "CyberLens" }]
+
+dependencies = [
+    "httpx>=0.27",
+    "typer>=0.12",
+    "rich>=13.7",
+    "pydantic>=2.6",
+    "jinja2>=3.1",
+    "weasyprint>=61",
+    "pyjwt>=2.8",
+    "cryptography>=42",
+    "dnspython>=2.6",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "respx>=0.20",
+]
+
+[project.scripts]
+cyberlens = "cyberlens.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"cyberlens.reporting" = ["templates/*.j2", "static/*.css"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

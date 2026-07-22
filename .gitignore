@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log
+.DS_Store
+*.pdf
+.claude/
+
+# Reference material used to scope this project: a confidential third-party
+# pentest report and product-vision notes. Intentionally kept out of version
+# control so this repo can be shared/pushed without leaking that content.
+/pentest_depannage_auto.pdf
+/info.txt
