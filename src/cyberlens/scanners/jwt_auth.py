@@ -91,7 +91,7 @@ class JWTAuthScanner(BaseScanner):
                     jwt.decode(token, candidate, algorithms=[header.get("alg", "HS256")])
                     cracked_secret = candidate or "<empty string>"
                     break
-                except jwt.InvalidTokenError:
+                except jwt.PyJWTError:
                     continue
 
         if cracked_secret is not None:
