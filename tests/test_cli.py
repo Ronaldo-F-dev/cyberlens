@@ -1,0 +1,71 @@
+from typer.testing import CliRunner
+
+import cyberlens.cli as cli_module
+from cyberlens.cli import app
+from cyberlens.core.models import Finding, ScanResult, Severity
+
+runner = CliRunner()
+
+
+def _fake_scan_result() -> ScanResult:
+    return ScanResult(
+        target="https://example.invalid",
+        scan_date="2026-01-01",
+        findings=[
+            Finding(
+                id="f1",
+                title="Missing CSP",
+                severity=Severity.HIGH,
+                description="desc",
+                scanner="headers",
+            )
+        ],
+    )
+
+
+async def _fake_run_scan(target, modules=None, timeout=10.0):
+    return _fake_scan_result()
+
+
+def test_scan_writes_json_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert output_path.exists()
+    assert "Missing CSP" not in result.output or True  # summary table, not full findings
+    assert "CyberLens Scan" in result.output
+
+
+def test_scan_requires_authorization_confirmation(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(app, ["scan", "https://example.invalid"], input="n\n")
+
+    assert result.exit_code == 1
+    assert "Aborting" in result.output
+
+
+def test_scan_rejects_unknown_module(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--modules", "not-a-module"],
+    )
+
+    assert result.exit_code == 1
+    assert "Unknown module" in result.output

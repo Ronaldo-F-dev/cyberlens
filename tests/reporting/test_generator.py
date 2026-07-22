@@ -1,0 +1,56 @@
+import json
+
+from cyberlens.core.models import Finding, PassedControl, ScanResult, Severity
+from cyberlens.reporting.generator import generate_report, render_html
+
+
+def _sample_result() -> ScanResult:
+    return ScanResult(
+        target="https://example.invalid",
+        ip="127.0.0.1",
+        scan_date="2026-01-01",
+        tech_fingerprint={"server_banner": "nginx"},
+        findings=[
+            Finding(
+                id="f1",
+                title="Missing CSP",
+                severity=Severity.HIGH,
+                cvss_score=7.5,
+                cvss_vector="AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+                cwe="CWE-693",
+                description="desc",
+                evidence="ev",
+                impact="impact",
+                remediation="fix",
+                affected_endpoint="https://example.invalid",
+                scanner="headers",
+            )
+        ],
+        passed_controls=[PassedControl(label="TLS", detail="ok", scanner="tls")],
+    )
+
+
+def test_render_html_includes_findings_and_counts():
+    html = render_html(_sample_result())
+    assert "Missing CSP" in html
+    assert "CyberLens" in html or "CONFIDENTIAL" in html
+
+
+def test_generate_report_json(tmp_path):
+    path = generate_report(_sample_result(), tmp_path / "report.json", "json")
+    data = json.loads(path.read_text())
+    assert data["target"] == "https://example.invalid"
+    assert data["findings"][0]["id"] == "f1"
+
+
+def test_generate_report_html(tmp_path):
+    path = generate_report(_sample_result(), tmp_path / "report.html", "html")
+    assert path.exists()
+    assert "Missing CSP" in path.read_text()
+
+
+def test_generate_report_pdf(tmp_path):
+    path = generate_report(_sample_result(), tmp_path / "report.pdf", "pdf")
+    assert path.exists()
+    assert path.stat().st_size > 1000
+    assert path.read_bytes().startswith(b"%PDF")
