@@ -44,13 +44,15 @@ class Finding(BaseModel):
     impact: str | None = None
     remediation: str | None = None
     affected_endpoint: str | None = None
-    scanner: str = Field(description="Name of the scanner module that produced this finding")
+    scanner: str = Field(
+        default="", description="Name of the scanner module that produced this finding"
+    )
 
 
 class PassedControl(BaseModel):
     label: str
     detail: str
-    scanner: str
+    scanner: str = ""
 
 
 class ScanResult(BaseModel):

@@ -13,6 +13,7 @@ from cyberlens.scanners.headers import HeadersScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
+from cyberlens.scanners.storage import StorageScanner
 from cyberlens.scanners.tls import TLSScanner
 from cyberlens.scanners.websocket import WebSocketScanner
 
@@ -24,13 +25,14 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "jwt": JWTAuthScanner,
     "secrets": SecretsScanner,
     "websocket": WebSocketScanner,
+    "storage": StorageScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
 # `discovery` has a chance to populate `ctx.discovered_endpoints` before
 # jwt/secrets/websocket (which target discovered paths) run.
 _STAGES: tuple[tuple[str, ...], ...] = (
-    ("recon", "headers", "tls"),
+    ("recon", "headers", "tls", "storage"),
     ("discovery",),
     ("jwt", "secrets", "websocket"),
 )
@@ -67,6 +69,10 @@ async def run_scan(
                 if isinstance(output, Exception):
                     result.errors.append(f"{name}: {output!r}")
                     continue
+                for finding in output.findings:
+                    finding.scanner = name
+                for control in output.passed_controls:
+                    control.scanner = name
                 result.findings.extend(output.findings)
                 result.passed_controls.extend(output.passed_controls)
 
