@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CyberLens Pentest Report — {{ result.target }}</title>
+<style>{{ css|safe }}</style>
+</head>
+<body>
+
+<div class="cover-bar"></div>
+<div class="cover-title">PENTEST REPORT</div>
+<div class="cover-subtitle">Security Audit — {{ result.target }}</div>
+
+<table class="info-table">
+    <tr><td class="label">Target</td><td>{{ result.target }}</td></tr>
+    <tr><td class="label">IP</td><td>{{ result.ip or "N/A" }}</td></tr>
+    <tr><td class="label">Test date</td><td>{{ result.scan_date }}</td></tr>
+    {% for key, value in result.tech_fingerprint.items() %}
+    <tr><td class="label">{{ key.replace('_', ' ')|title }}</td><td>{{ value }}</td></tr>
+    {% endfor %}
+    <tr><td class="label">Max severity</td><td>{{ result.max_severity.value }}</td></tr>
+</table>
+
+<table class="severity-strip">
+    <tr>
+        <td class="severity-critical">
+            <span class="sev-label">CRITICAL</span>
+            <span class="sev-count">{{ result.severity_counts.CRITICAL }}</span>
+        </td>
+        <td class="severity-high">
+            <span class="sev-label">HIGH</span>
+            <span class="sev-count">{{ result.severity_counts.HIGH }}</span>
+        </td>
+        <td class="severity-medium">
+            <span class="sev-label">MEDIUM</span>
+            <span class="sev-count">{{ result.severity_counts.MEDIUM }}</span>
+        </td>
+        <td class="severity-low">
+            <span class="sev-label">LOW</span>
+            <span class="sev-count">{{ result.severity_counts.LOW }}</span>
+        </td>
+        <td class="severity-info">
+            <span class="sev-label">INFO</span>
+            <span class="sev-count">{{ result.severity_counts.INFO }}</span>
+        </td>
+    </tr>
+</table>
+
+<section>
+    <h2>1. Executive Summary</h2>
+    <p>
+        A security audit of <strong>{{ result.target }}</strong> was performed on
+        {{ result.scan_date }} using CyberLens. The scan identified
+        {{ result.severity_counts.CRITICAL }} critical,
+        {{ result.severity_counts.HIGH }} high,
+        {{ result.severity_counts.MEDIUM }} medium and
+        {{ result.severity_counts.LOW }} low severity findings, plus
+        {{ result.severity_counts.INFO }} informational notes, across
+        {{ result.passed_controls|length }} passed control checks.
+    </p>
+    {% if result.findings %}
+    <p>
+        The highest severity identified is <strong>{{ result.max_severity.value }}</strong>.
+        Findings are detailed in Section 4, ordered by severity, with remediation guidance
+        for each.
+    </p>
+    {% else %}
+    <p>No findings were identified by the modules run in this scan.</p>
+    {% endif %}
+</section>
+
+<section>
+    <h2>2. Methodology</h2>
+    <table class="methodology">
+        <tr><th>Phase</th><th>Checks performed</th></tr>
+        <tr><td>Passive recon</td><td>DNS enumeration, IP resolution, server banner fingerprint</td></tr>
+        <tr><td>HTTP header analysis</td><td>Security headers (CSP, HSTS, Permissions-Policy, COOP/COEP/CORP), cookie flags, CORS</td></tr>
+        <tr><td>TLS analysis</td><td>Protocol version, cipher suite, certificate validity/expiry</td></tr>
+        <tr><td>Endpoint discovery</td><td>Common sensitive paths, OpenAPI/Swagger specification parsing</td></tr>
+        <tr><td>Authentication testing</td><td>JWT alg:none / weak-secret checks, auth endpoint rate-limit probing</td></tr>
+        <tr><td>Information disclosure</td><td>Secret pattern matching, stack traces, internal route leakage</td></tr>
+        <tr><td>WebSocket configuration</td><td>Socket.IO handshake auth, CORS, version disclosure</td></tr>
+    </table>
+</section>
+
+<section>
+    <h2>3. Technical Information</h2>
+    <table class="info-table">
+        <tr><td class="label">Target IP</td><td>{{ result.ip or "N/A" }}</td></tr>
+        {% for key, value in result.tech_fingerprint.items() %}
+        <tr><td class="label">{{ key.replace('_', ' ')|title }}</td><td>{{ value }}</td></tr>
+        {% endfor %}
+    </table>
+</section>
+
+<section>
+    <h2>4. Findings</h2>
+    {% if not result.findings %}
+    <p>No findings to report.</p>
+    {% endif %}
+    {% for finding in result.findings_sorted %}
+    <div class="finding-card">
+        <div class="finding-header">
+            <span class="finding-title">{{ loop.index }}. {{ finding.title }}</span>
+            <span class="severity-badge" style="background:{{ finding.severity.color }}">{{ finding.severity.value }}</span>
+        </div>
+        <div class="meta-line">
+            {% if finding.cvss_score is not none %}
+            <span class="meta-label">CVSS:</span> {{ "%.1f"|format(finding.cvss_score) }}
+            {% if finding.cvss_vector %}({{ finding.cvss_vector }}){% endif %}
+            &nbsp;&nbsp;
+            {% endif %}
+            {% if finding.cwe %}<span class="meta-label">CWE:</span> {{ finding.cwe }}&nbsp;&nbsp;{% endif %}
+            {% if finding.affected_endpoint %}<span class="meta-label">Endpoint:</span> {{ finding.affected_endpoint }}{% endif %}
+        </div>
+
+        <h4>Description</h4>
+        <p>{{ finding.description }}</p>
+
+        {% if finding.evidence %}
+        <h4>Evidence</h4>
+        <div class="evidence">{{ finding.evidence }}</div>
+        {% endif %}
+
+        {% if finding.impact %}
+        <h4>Impact</h4>
+        <p>{{ finding.impact }}</p>
+        {% endif %}
+
+        {% if finding.remediation %}
+        <h4>Remediation</h4>
+        <p>{{ finding.remediation }}</p>
+        {% endif %}
+    </div>
+    {% endfor %}
+</section>
+
+<section>
+    <h2>5. Passed Controls</h2>
+    {% if not result.passed_controls %}
+    <p>No passed controls were recorded.</p>
+    {% else %}
+    <table class="passed-controls">
+        {% for control in result.passed_controls %}
+        <tr>
+            <td class="ok-badge">OK</td>
+            <td><strong>{{ control.label }}</strong></td>
+            <td>{{ control.detail }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+</section>
+
+<section>
+    <h2>6. Prioritized Recommendations</h2>
+    {% if not result.findings %}
+    <p>No remediation actions required.</p>
+    {% else %}
+    <table class="recommendations">
+        <tr><th>Priority</th><th>Action</th><th>Related finding</th></tr>
+        {% for finding in result.findings_sorted %}
+        <tr>
+            <td class="priority-{{ finding.severity.value|lower if finding.severity.value != 'CRITICAL' else 'urgent' }}">
+                {{ "URGENT" if finding.severity.value == "CRITICAL" else finding.severity.value }}
+            </td>
+            <td>{{ finding.remediation or "See finding description." }}</td>
+            <td>{{ finding.title }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+</section>
+
+<section>
+    <h2>7. Conclusion</h2>
+    <p>
+        This report was generated automatically by CyberLens. Findings reflect only the
+        modules executed during this scan; a manual review is recommended to validate
+        business-logic and authorization flows that automated scanning cannot fully cover.
+    </p>
+</section>
+
+<footer class="report-footer">
+    <span>Report generated on: {{ result.scan_date }}</span>
+    <span class="confidential">CONFIDENTIAL</span>
+</footer>
+
+</body>
+</html>
