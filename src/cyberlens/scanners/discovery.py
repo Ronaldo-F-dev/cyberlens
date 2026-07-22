@@ -26,9 +26,14 @@ _SENSITIVE_PATHS: list[tuple[str, float, str, str]] = [
     ("/.git/config", 7.5, "Git Repository Metadata Exposed", "The .git directory is publicly reachable, potentially allowing source code reconstruction."),
     ("/admin", 4.3, "Admin Interface Reachable", "An administrative interface path responds without requiring authentication to be discovered."),
     ("/health", 2.0, "Health Check Endpoint Exposed", "A /health endpoint is publicly reachable and may leak server state/timing information."),
+    ("/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code."),
+    ("/static/js/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code."),
+    ("/bundle.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code."),
 ]
 
 _OPENAPI_PATHS = ("/openapi.json", "/swagger.json", "/swagger/v1/swagger.json", "/api-docs")
+_GRAPHQL_PATHS = ("/graphql", "/api/graphql", "/graphql/console")
+_INTROSPECTION_QUERY = {"query": "query { __schema { types { name } } }"}
 
 
 class DiscoveryScanner(BaseScanner):
@@ -61,6 +66,8 @@ class DiscoveryScanner(BaseScanner):
                 )
 
         await self._parse_openapi_spec(ctx, output)
+        await self._check_graphql_introspection(ctx, output)
+        await self._check_trace_method(ctx, output)
 
         if not output.findings:
             output.passed_controls.append(
@@ -113,6 +120,79 @@ class DiscoveryScanner(BaseScanner):
                 )
             )
             return
+
+    async def _check_graphql_introspection(self, ctx: ScanContext, output: ScannerOutput) -> None:
+        for path in _GRAPHQL_PATHS:
+            url = urljoin(ctx.target, path)
+            try:
+                response = await ctx.client.post(url, json=_INTROSPECTION_QUERY)
+            except httpx.HTTPError:
+                continue
+            if response.status_code != 200:
+                continue
+            try:
+                body = response.json()
+            except json.JSONDecodeError:
+                continue
+            types = body.get("data", {}).get("__schema", {}).get("types") if isinstance(body, dict) else None
+            if not types:
+                continue
+
+            ctx.discovered_endpoints.add(path)
+            output.findings.append(
+                Finding(
+                    id="discovery-graphql-introspection",
+                    title="GraphQL Introspection Enabled",
+                    severity=severity_from_score(6.5),
+                    cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+                    cvss_score=6.5,
+                    cwe="CWE-200",
+                    description=f"The GraphQL endpoint at {path} answers introspection queries, "
+                    f"revealing {len(types)} schema types.",
+                    evidence=f"POST {url} with an introspection query returned "
+                    f"{len(types)} schema types.",
+                    impact="Exposes the complete GraphQL schema (queries, mutations, field "
+                    "names, types), giving an attacker a full map of the API's data model.",
+                    remediation="Disable introspection in production (e.g. via the GraphQL "
+                    "server's introspection flag), or require authentication for schema access.",
+                    affected_endpoint=url,
+                )
+            )
+            return
+
+    async def _check_trace_method(self, ctx: ScanContext, output: ScannerOutput) -> None:
+        try:
+            response = await ctx.client.request("TRACE", ctx.target)
+        except httpx.HTTPError:
+            return
+
+        if response.status_code == 200 and "TRACE" in response.text.upper():
+            output.findings.append(
+                Finding(
+                    id="discovery-trace-method-enabled",
+                    title="HTTP TRACE Method Enabled",
+                    severity=severity_from_score(4.3),
+                    cvss_vector="AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+                    cvss_score=4.3,
+                    cwe="CWE-16",
+                    description="The server accepts the HTTP TRACE method and echoes the "
+                    "request back in the response.",
+                    evidence=f"TRACE {ctx.target} -> HTTP {response.status_code}, request echoed "
+                    "back in body.",
+                    impact="Enables Cross-Site Tracing (XST), which can be combined with other "
+                    "vulnerabilities to read HttpOnly cookies or other request headers.",
+                    remediation="Disable the TRACE method at the web server/proxy level.",
+                    affected_endpoint=ctx.target,
+                )
+            )
+        else:
+            output.passed_controls.append(
+                PassedControl(
+                    label="TRACE method disabled",
+                    detail=f"TRACE {ctx.target} did not return an echoed request body.",
+                    scanner=self.name,
+                )
+            )
 
 
 async def _is_reachable(client: httpx.AsyncClient, url: str) -> bool:
