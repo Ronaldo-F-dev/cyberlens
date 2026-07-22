@@ -1,0 +1,46 @@
+"""Base scanner interface shared by all CyberLens scanner modules."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+import httpx
+
+from cyberlens.core.models import Finding, PassedControl
+
+
+@dataclass
+class ScanContext:
+    """Mutable state shared across scanners during a single scan run.
+
+    `discovered_endpoints` lets later scanners (jwt_auth, secrets, websocket)
+    build on paths that the discovery scanner already found, instead of every
+    scanner probing the target independently.
+    """
+
+    target: str
+    client: httpx.AsyncClient
+    discovered_endpoints: set[str] = field(default_factory=set)
+    tech_fingerprint: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class ScannerOutput:
+    findings: list[Finding] = field(default_factory=list)
+    passed_controls: list[PassedControl] = field(default_factory=list)
+
+
+class BaseScanner(ABC):
+    """A single security check module.
+
+    Subclasses implement `run` and must not raise on expected network
+    failures (timeouts, connection errors) — those are caught by the engine
+    and recorded as non-fatal errors so one unreachable check doesn't abort
+    the whole scan.
+    """
+
+    name: str = "base"
+
+    @abstractmethod
+    async def run(self, ctx: ScanContext) -> ScannerOutput: ...
