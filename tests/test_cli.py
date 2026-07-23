@@ -158,6 +158,8 @@ def test_scan_accepts_french_language(tmp_path, monkeypatch):
 def test_bare_invocation_shows_command_list_instead_of_erroring():
     result = runner.invoke(app, [])
 
+    assert result.exit_code == 0
     assert "Missing command" not in result.output
     assert "scan" in result.output
     assert "Usage:" in result.output
+    assert "CYBERLENS" in result.output or "CyberLens" in result.output  # banner/version line

@@ -20,7 +20,6 @@ from cyberlens.reporting.generator import generate_report
 app = typer.Typer(
     add_completion=False,
     help="CyberLens — automated web/API security scanner.",
-    no_args_is_help=True,
 )
 console = Console()
 
@@ -31,10 +30,13 @@ def _print_banner() -> None:
     console.print(f"[dim]v{__version__} — Application Security & Attack Surface Scanner[/dim]\n")
 
 
-@app.callback()
-def main() -> None:
+@app.callback(invoke_without_command=True)
+def main(ctx: typer.Context) -> None:
     """CyberLens — automated web/API security scanner."""
     _print_banner()
+    if ctx.invoked_subcommand is None:
+        console.print(ctx.get_help())
+        raise typer.Exit()
 
 
 _DISCLAIMER = (
