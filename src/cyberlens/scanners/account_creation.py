@@ -35,6 +35,7 @@ import uuid
 from playwright.async_api import async_playwright
 
 from cyberlens.core.cvss import severity_from_score
+from cyberlens.core.form_interaction import field_selector, find_submit_control, looks_successful
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.core.patterns import mask
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
@@ -60,11 +61,6 @@ _SUCCESS_MARKERS = (
     "welcome", "bienvenue", "account created", "compte créé", "verify your email",
     "vérifiez votre e-mail", "check your inbox", "confirmez votre inscription",
     "registration successful", "inscription réussie",
-)
-_SUBMIT_TEXT_MARKERS = (
-    "s'inscrire", "sinscrire", "inscription", "s'enregistrer", "creer mon compte",
-    "créer mon compte", "create account", "sign up", "signup", "register",
-    "submit", "envoyer", "valider", "continue", "continuer",
 )
 
 
@@ -164,8 +160,7 @@ class AccountCreationScanner(BaseScanner):
             run_id = uuid.uuid4().hex[:10]
             filled_fields: dict[str, str] = {}
             for field in candidate.fields:
-                selector = field.selector or f'[name="{field.name}"]'
-                locator = page.locator(selector).first
+                locator = page.locator(field_selector(field)).first
                 try:
                     if await locator.count() == 0:
                         continue
@@ -187,7 +182,7 @@ class AccountCreationScanner(BaseScanner):
                     scanner=self.name,
                 )
 
-            submit = await _find_submit_control(page)
+            submit = await find_submit_control(page)
             if submit is None:
                 return None, PassedControl(
                     label="Account creation attempt did not appear to succeed",
@@ -297,44 +292,5 @@ def _synthetic_value(name: str, field_type: str, run_id: str) -> str:
     return "test"
 
 
-def _matches_submit_keyword(text: str) -> bool:
-    lowered = text.strip().lower()
-    return any(marker in lowered for marker in _SUBMIT_TEXT_MARKERS)
-
-
-async def _find_submit_control(page):
-    """Locate the button/control most likely to submit the registration form.
-
-    Tries, in order: an explicit submit-typed element; any button/clickable
-    element whose visible text matches a submit-like keyword (in French or
-    English); finally, the last button on the page as a last resort (many
-    apps just say "Continue"/"Next" with no keyword we recognize).
-    """
-    for selector in ('button[type="submit"]', 'input[type="submit"]'):
-        locator = page.locator(selector).first
-        if await locator.count() > 0:
-            return locator
-
-    buttons = page.locator('button, input[type="button"], [role="button"]')
-    count = await buttons.count()
-    for i in range(count):
-        candidate = buttons.nth(i)
-        try:
-            text = await candidate.inner_text()
-        except Exception:
-            text = ""
-        if _matches_submit_keyword(text):
-            return candidate
-
-    if count > 0:
-        return buttons.nth(count - 1)
-    return None
-
-
 def _looks_successful(final_html: str, final_url: str, original_url: str) -> bool:
-    body = final_html.lower()
-    if any(marker in body for marker in _ERROR_MARKERS):
-        return False
-    if final_url != original_url:
-        return True
-    return any(marker in body for marker in _SUCCESS_MARKERS)
+    return looks_successful(final_html, final_url, original_url, _ERROR_MARKERS, _SUCCESS_MARKERS)

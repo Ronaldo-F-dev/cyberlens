@@ -27,6 +27,7 @@ import httpx
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
 
+from cyberlens.core.browsers import apply_session
 from cyberlens.core.models import DiscoveredForm, Finding, FormField, Severity
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
@@ -114,12 +115,13 @@ class CrawlerScanner(BaseScanner):
 
     async def _fetch_html(self, ctx: ScanContext, browser, url: str) -> str | None:
         if browser is not None:
-            return await self._fetch_via_browser(browser, url)
+            return await self._fetch_via_browser(ctx, browser, url)
         return await self._fetch_via_httpx(ctx, url)
 
-    async def _fetch_via_browser(self, browser, url: str) -> str | None:
+    async def _fetch_via_browser(self, ctx: ScanContext, browser, url: str) -> str | None:
         try:
             context = await browser.new_context(ignore_https_errors=True)
+            await apply_session(context, ctx)
         except Exception:
             return None
 

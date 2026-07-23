@@ -9,7 +9,7 @@ scan.
 
 from __future__ import annotations
 
-from cyberlens.core.browsers import merge_engine_outputs, run_across_engines
+from cyberlens.core.browsers import apply_session, merge_engine_outputs, run_across_engines
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.core.patterns import SECRET_PATTERNS, SENSITIVE_STORAGE_KEY_MARKERS, mask
@@ -32,6 +32,7 @@ class StorageScanner(BaseScanner):
         output = ScannerOutput()
 
         page_context = await browser.new_context(ignore_https_errors=True)
+        await apply_session(page_context, ctx)
         try:
             page = await page_context.new_page()
             mixed_content_urls: list[str] = []

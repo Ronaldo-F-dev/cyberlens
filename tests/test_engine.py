@@ -2,7 +2,27 @@ import pytest
 import respx
 from httpx import Response
 
+import cyberlens.core.engine as engine_module
 from cyberlens.core.engine import run_scan
+
+
+class _FakeChromium:
+    async def launch(self, headless=True):
+        raise RuntimeError("no browser installed in this test environment")
+
+
+class _FakePlaywrightCM:
+    chromium = _FakeChromium()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+
+def _fake_async_playwright():
+    return _FakePlaywrightCM()
 
 
 @respx.mock
@@ -48,3 +68,61 @@ async def test_run_scan_copies_discovered_endpoints_pages_forms_to_result():
     assert "/docs" in result.discovered_endpoints
     assert result.discovered_pages == []
     assert result.discovered_forms == []
+
+
+@respx.mock
+async def test_run_scan_attempts_login_when_credentials_provided(monkeypatch):
+    monkeypatch.setattr("cyberlens.scanners.crawler.async_playwright", _fake_async_playwright)
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, text="<html></html>", headers={"content-type": "text/html"})
+    )
+
+    async def fake_attempt_login(ctx, username, password):
+        return True, f"logged in as {username}"
+
+    monkeypatch.setattr(engine_module, "attempt_login", fake_attempt_login)
+
+    result = await run_scan(
+        "https://target.test/",
+        modules=["crawler"],
+        timeout=5,
+        auth_username="tester@example.com",
+        auth_password="s3cret",
+    )
+
+    assert result.tech_fingerprint.get("authenticated") == "true"
+    assert any(c.label == "Authenticated session established" for c in result.passed_controls)
+    assert not result.errors
+
+
+@respx.mock
+async def test_run_scan_records_login_failure_as_non_fatal_error(monkeypatch):
+    monkeypatch.setattr("cyberlens.scanners.crawler.async_playwright", _fake_async_playwright)
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, text="<html></html>", headers={"content-type": "text/html"})
+    )
+
+    async def fake_attempt_login(ctx, username, password):
+        return False, "no login form found among the crawled pages"
+
+    monkeypatch.setattr(engine_module, "attempt_login", fake_attempt_login)
+
+    result = await run_scan(
+        "https://target.test/",
+        modules=["crawler"],
+        timeout=5,
+        auth_username="tester@example.com",
+        auth_password="s3cret",
+    )
+
+    assert "authenticated" not in result.tech_fingerprint
+    assert any("no login form found" in e for e in result.errors)
+
+
+@respx.mock
+async def test_run_scan_skips_auth_when_no_credentials():
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    result = await run_scan("https://target.test/", modules=["headers"], timeout=5)
+
+    assert "authenticated" not in result.tech_fingerprint

@@ -111,7 +111,39 @@ cyberlens scan https://example.com --active-forms
 # Run every module with active-forms testing in one go (equivalent to omitting
 # --modules and passing --active-forms) — the active-forms confirmation still applies
 cyberlens scan https://example.com --full --confirm-authorized --confirm-active-forms
+
+# Log in first, so the rest of the scan sees an authenticated view instead of an
+# anonymous one (pages/forms only visible when logged in, e.g. a "contribute" page
+# that shows a login gate to anonymous visitors — see below). Requires a real account
+# you control on the target. Password is read from CYBERLENS_AUTH_PASSWORD, or prompted
+# for (hidden input) if that's not set — never pass it as a CLI argument.
+CYBERLENS_AUTH_PASSWORD=... cyberlens scan https://example.com --auth-username you@example.com
 ```
+
+### Testing pages/forms that require being logged in
+
+Some pages only show their real content (often including their own form) to a logged-in
+user — an anonymous visitor sees a login gate instead, and a scan that doesn't log in
+would report the login form's fields as if they belonged to that page.
+
+`--auth-username` (with the password via `CYBERLENS_AUTH_PASSWORD` or an interactive
+hidden prompt) makes CyberLens log in once, right after the initial crawl, the same way
+`account_creation` registers: by actually filling in and clicking through a real login
+form in a browser, not guessing at an HTTP request. On success, the site is re-crawled
+authenticated (so gated pages/forms are discovered too), and the resulting session is
+shared by everything that runs afterward:
+
+- httpx-based scanners (jwt/secrets/sqli/ssti/...) get it "for free" — the same
+  session cookies and/or bearer token (whichever the site actually uses — detected
+  automatically) are set directly on the shared HTTP client.
+- Every scanner that opens its own browser (crawler's re-crawl, storage, clickjacking,
+  xss) applies the same cookies **and** replays the captured `localStorage` into each
+  fresh browser context, since a JWT-in-localStorage session (common in SPAs with a
+  separate API backend) doesn't survive into a brand new context on its own the way a
+  cookie does.
+
+Login failure (wrong credentials, no login form found, CAPTCHA, ...) is non-fatal — the
+scan continues unauthenticated, same as if `--auth-username` had never been passed.
 
 ### Debugging "why didn't it find any forms/links on this page"
 
@@ -154,7 +186,7 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `secrets` | Known secret patterns (Stripe/AWS/Google/GitHub/Firebase/Slack) leaked in responses, stack traces, internal route leakage in error messages |
 | `websocket` | Socket.IO handshake without auth, CORS wildcard, client-script version disclosure |
 | `storage` | localStorage/sessionStorage holding tokens or secrets, session cookies readable via `document.cookie`, mixed content — requires Playwright |
-| `crawler` | Renders each page in a real (headless Chromium) browser (waiting for network to settle, plus a fixed short delay for pure-JS-timer-driven UI changes) and follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — sees JavaScript-rendered content too (React/Vue SPAs), including forms with no `<form>` tag and fields with no `name` attribute at all (id/placeholder/aria-label used instead, marked `inferred` — see the report's Discovered Forms table); feeds `xss`/`sri`/`account_creation` and the endpoint-based scanners instead of relying only on a fixed path list |
+| `crawler` | Renders each page in a real (headless Chromium) browser (waiting for network to settle, plus a fixed short delay for pure-JS-timer-driven UI changes) and follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — sees JavaScript-rendered content too (React/Vue SPAs), including forms with no `<form>` tag and fields with no `name` attribute at all (id/placeholder/aria-label used instead, marked `inferred` — see the report's Discovered Forms table); re-crawls automatically after a successful `--auth-username` login, so pages/forms gated behind authentication are discovered too; feeds `xss`/`sri`/`account_creation` and the endpoint-based scanners instead of relying only on a fixed path list |
 | `clickjacking` | Actively embeds the target in a real iframe and confirms whether it renders, instead of only checking header presence — requires Playwright |
 | `xss` | Injects a script payload into every discovered GET query parameter / GET form field and confirms **actual execution** in a real browser (not just string reflection) — requires Playwright |
 | `sqli` | Error-based (DB error signatures) and boolean-based blind (differential response) SQL injection testing on GET inputs always, POST form fields with `--active-forms` |

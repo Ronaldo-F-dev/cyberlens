@@ -24,7 +24,9 @@ def _fake_scan_result() -> ScanResult:
     )
 
 
-async def _fake_run_scan(target, modules=None, timeout=10.0, active_forms=False):
+async def _fake_run_scan(
+    target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+):
     return _fake_scan_result()
 
 
@@ -129,7 +131,9 @@ def test_scan_rejects_unknown_module(monkeypatch):
 def test_full_runs_every_module_with_active_forms(tmp_path, monkeypatch):
     captured = {}
 
-    async def _capturing_run_scan(target, modules=None, timeout=10.0, active_forms=False):
+    async def _capturing_run_scan(
+        target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+    ):
         captured["modules"] = modules
         captured["active_forms"] = active_forms
         return _fake_scan_result()
@@ -330,6 +334,74 @@ def test_inspect_reports_browser_launch_failure(monkeypatch, tmp_path):
 
     assert result.exit_code == 1
     assert "Could not launch a Playwright browser" in result.output
+
+
+def test_auth_username_reads_password_from_env_var(tmp_path, monkeypatch):
+    captured = {}
+
+    async def _capturing_run_scan(
+        target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+    ):
+        captured["auth_username"] = auth_username
+        captured["auth_password"] = auth_password
+        return _fake_scan_result()
+
+    monkeypatch.setattr(cli_module, "run_scan", _capturing_run_scan)
+    monkeypatch.setenv("CYBERLENS_AUTH_PASSWORD", "s3cret")
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--auth-username",
+            "tester@example.com",
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["auth_username"] == "tester@example.com"
+    assert captured["auth_password"] == "s3cret"
+    assert "s3cret" not in result.output
+
+
+def test_auth_username_prompts_for_password_when_env_var_absent(tmp_path, monkeypatch):
+    captured = {}
+
+    async def _capturing_run_scan(
+        target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+    ):
+        captured["auth_password"] = auth_password
+        return _fake_scan_result()
+
+    monkeypatch.setattr(cli_module, "run_scan", _capturing_run_scan)
+    monkeypatch.delenv("CYBERLENS_AUTH_PASSWORD", raising=False)
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--auth-username",
+            "tester@example.com",
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+        input="prompted-secret\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["auth_password"] == "prompted-secret"
 
 
 def test_bare_invocation_shows_command_list_instead_of_erroring():

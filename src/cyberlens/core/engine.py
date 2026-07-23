@@ -8,9 +8,10 @@ import ssl
 
 import httpx
 
+from cyberlens.core.auth import attempt_login
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.http_client import build_client
-from cyberlens.core.models import Finding, ScanResult
+from cyberlens.core.models import Finding, PassedControl, ScanResult
 from cyberlens.scanners.account_creation import AccountCreationScanner
 from cyberlens.scanners.base import BaseScanner, ScanContext
 from cyberlens.scanners.clickjacking import ClickjackingScanner
@@ -107,6 +108,8 @@ async def run_scan(
     modules: list[str] | None = None,
     timeout: float = 10.0,
     active_forms: bool = False,
+    auth_username: str | None = None,
+    auth_password: str | None = None,
 ) -> ScanResult:
     """Run the selected scanner modules against `target` and return a ScanResult.
 
@@ -115,6 +118,13 @@ async def run_scan(
     `active_forms` opts into actively submitting discovered POST forms (used
     by `sqli`) — real HTTP POST requests are sent, which can trigger real
     side effects on the target, so it defaults to off.
+
+    `auth_username`/`auth_password` opt into logging in once (see
+    `core/auth.py`) right after the discovery/crawler stage, using a
+    real account the caller controls — every scanner in later stages then
+    sees the target as that logged-in user instead of an anonymous visitor.
+    Requires `crawler` to be among `modules` (or all modules, the default),
+    since the login form itself is only found via `ctx.discovered_forms`.
     """
     selected = modules or list(ALL_SCANNERS.keys())
     unknown = set(selected) - set(ALL_SCANNERS.keys())
@@ -151,6 +161,9 @@ async def run_scan(
                 result.findings.extend(output.findings)
                 result.passed_controls.extend(output.passed_controls)
 
+            if "crawler" in stage_modules and auth_username and auth_password:
+                await _authenticate(ctx, result, auth_username, auth_password)
+
         result.ip = ctx.tech_fingerprint.get("ip")
         result.tech_fingerprint = dict(ctx.tech_fingerprint)
         result.discovered_endpoints = sorted(ctx.discovered_endpoints)
@@ -164,6 +177,42 @@ async def run_scan(
 async def _run_one(name: str, ctx: ScanContext):
     scanner = ALL_SCANNERS[name]()
     return await scanner.run(ctx)
+
+
+async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, password: str) -> None:
+    """Log in once (see core/auth.py) and, on success, re-crawl so
+    `ctx.discovered_pages`/`discovered_forms` reflect what an authenticated
+    user sees — e.g. a page that shows a login gate to anonymous visitors
+    and its real content (often its own form) to a logged-in one.
+    """
+    pages_before = len(ctx.discovered_pages)
+    forms_before = len(ctx.discovered_forms)
+
+    success, detail = await attempt_login(ctx, username, password)
+    if not success:
+        result.errors.append(f"auth: {detail}")
+        return
+
+    # Not added to result.findings/passed_controls itself — it would just
+    # duplicate the "Site Map Discovered" finding from the unauthenticated
+    # pass above. Only the resulting ctx.discovered_pages/forms/endpoints
+    # (updated as a side effect) matter here.
+    try:
+        await CrawlerScanner().run(ctx)
+    except Exception as exc:
+        result.errors.append(f"auth: re-crawl after login raised {exc!r}")
+
+    ctx.tech_fingerprint["authenticated"] = "true"
+    new_pages = len(ctx.discovered_pages) - pages_before
+    new_forms = len(ctx.discovered_forms) - forms_before
+    result.passed_controls.append(
+        PassedControl(
+            label="Authenticated session established",
+            detail=f"{detail}. Re-crawling while authenticated found {new_pages} "
+            f"additional page(s) and {new_forms} additional form(s).",
+            scanner="auth",
+        )
+    )
 
 
 async def _preflight(

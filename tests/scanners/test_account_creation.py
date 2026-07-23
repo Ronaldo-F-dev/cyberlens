@@ -152,10 +152,6 @@ def test_synthetic_value_password_field():
     assert account_creation_module._synthetic_value("password", "password", "abc123") == "CyberLens-Test-9f3a!"
 
 
-def test_matches_submit_keyword_french_and_english():
-    assert account_creation_module._matches_submit_keyword("S'inscrire") is True
-    assert account_creation_module._matches_submit_keyword("Create Account") is True
-    assert account_creation_module._matches_submit_keyword("Cancel") is False
 
 
 def test_looks_successful_via_url_change():

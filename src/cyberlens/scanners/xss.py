@@ -22,7 +22,7 @@ import base64
 import hashlib
 import uuid
 
-from cyberlens.core.browsers import merge_engine_outputs, run_across_engines
+from cyberlens.core.browsers import apply_session, merge_engine_outputs, run_across_engines
 from cyberlens.core.candidates import get_testable_params, inject_param
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
@@ -52,7 +52,7 @@ class XSSScanner(BaseScanner):
             return output
 
         async def check(engine_name: str, browser) -> ScannerOutput:
-            return await self._check_one_engine(browser, candidates)
+            return await self._check_one_engine(ctx, browser, candidates)
 
         per_engine = await run_across_engines(check)
         merged = merge_engine_outputs(per_engine)
@@ -69,20 +69,25 @@ class XSSScanner(BaseScanner):
 
         return merged
 
-    async def _check_one_engine(self, browser, candidates: list[tuple[str, str]]) -> ScannerOutput:
+    async def _check_one_engine(
+        self, ctx: ScanContext, browser, candidates: list[tuple[str, str]]
+    ) -> ScannerOutput:
         output = ScannerOutput()
         for param_name, base_url in candidates:
-            finding = await self._test_param(browser, param_name, base_url)
+            finding = await self._test_param(ctx, browser, param_name, base_url)
             if finding:
                 output.findings.append(finding)
         return output
 
-    async def _test_param(self, browser, param_name: str, base_url: str) -> Finding | None:
+    async def _test_param(
+        self, ctx: ScanContext, browser, param_name: str, base_url: str
+    ) -> Finding | None:
         marker = f"__cyberlens_xss_{uuid.uuid4().hex[:12]}__"
         payload = _PAYLOAD_TEMPLATE.format(marker=marker)
         test_url = inject_param(base_url, param_name, payload)
 
         context = await browser.new_context(ignore_https_errors=True)
+        await apply_session(context, ctx)
         try:
             page = await context.new_page()
             page.on("dialog", lambda dialog: dialog.dismiss())

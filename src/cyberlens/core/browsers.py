@@ -9,17 +9,47 @@ xss.py, and clickjacking.py.
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from typing import Awaitable, Callable
 
 from playwright.async_api import async_playwright
 
 from cyberlens.core.models import Finding, PassedControl
-from cyberlens.scanners.base import ScannerOutput
+from cyberlens.scanners.base import ScanContext, ScannerOutput
 
 ENGINES = ("chromium", "firefox", "webkit")
 
 EngineCallback = Callable[[str, object], Awaitable[ScannerOutput]]
+
+
+async def apply_session(context, ctx: ScanContext) -> None:
+    """Apply the session captured by core/auth.py after a successful login
+    to a freshly-created browser context, so it inherits the logged-in
+    session instead of starting logged out. A no-op when no login happened
+    (both auth_cookies/auth_local_storage empty) — every browser-context-
+    creating scanner calls this right after `browser.new_context(...)` so
+    authenticated scans "just work" without each one re-implementing login.
+
+    Cookies are restored directly (`context.add_cookies`). localStorage is
+    per-browser-context and starts empty in a fresh one — cookies alone do
+    nothing for a site that authenticates via a bearer token kept in
+    localStorage instead, so an init script that runs before any page
+    script on every navigation in this context replays it too.
+    """
+    if ctx.auth_cookies:
+        await context.add_cookies(ctx.auth_cookies)
+
+    if ctx.auth_local_storage:
+        # A plain top-level script (not a function expression) — add_init_script
+        # injects this verbatim as a <script>, executed immediately on every
+        # navigation in this context; wrapping it in `() => {...}` would only
+        # define an unused arrow function instead of actually running anything.
+        assignments = "\n".join(
+            f"window.localStorage.setItem({json.dumps(key)}, {json.dumps(value)});"
+            for key, value in ctx.auth_local_storage.items()
+        )
+        await context.add_init_script(assignments)
 
 
 async def run_across_engines(callback: EngineCallback) -> dict[str, ScannerOutput]:

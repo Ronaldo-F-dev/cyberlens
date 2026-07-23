@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import pyfiglet
@@ -223,6 +224,15 @@ def scan(
         "-l",
         help=f"Report language for PDF/HTML output. Available: {', '.join(SUPPORTED_LANGUAGES)}.",
     ),
+    auth_username: str = typer.Option(
+        None,
+        "--auth-username",
+        help="Log in as this user (a real account you control on the target) right after "
+        "the crawl, so the rest of the scan sees an authenticated view instead of an "
+        "anonymous one. Password is read from the CYBERLENS_AUTH_PASSWORD environment "
+        "variable, or prompted for interactively (hidden input) if that's not set — "
+        "never pass it as a CLI argument, it would end up in shell history.",
+    ),
 ) -> None:
     """Scan TARGET and write a security report to OUTPUT."""
     if full and modules:
@@ -271,10 +281,23 @@ def scan(
         )
         raise typer.Exit(code=1)
 
+    auth_password = None
+    if auth_username:
+        auth_password = os.environ.get("CYBERLENS_AUTH_PASSWORD")
+        if not auth_password:
+            auth_password = typer.prompt(f"Password for {auth_username}", hide_input=True)
+
     with console.status(f"[bold green]Scanning {target}..."):
         result = asyncio.run(
             _scan_and_summarize(
-                target, selected_modules, timeout, active_forms, ai_summary, language
+                target,
+                selected_modules,
+                timeout,
+                active_forms,
+                ai_summary,
+                language,
+                auth_username,
+                auth_password,
             )
         )
 
@@ -387,8 +410,17 @@ async def _scan_and_summarize(
     active_forms: bool,
     ai_summary: bool,
     language: str,
+    auth_username: str | None = None,
+    auth_password: str | None = None,
 ) -> ScanResult:
-    result = await run_scan(target, modules=selected_modules, timeout=timeout, active_forms=active_forms)
+    result = await run_scan(
+        target,
+        modules=selected_modules,
+        timeout=timeout,
+        active_forms=active_forms,
+        auth_username=auth_username,
+        auth_password=auth_password,
+    )
 
     if ai_summary:
         summary, provider_or_error = await generate_executive_summary(result, language=language)

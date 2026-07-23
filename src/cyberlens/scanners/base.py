@@ -21,6 +21,22 @@ class ScanContext:
     `xss`/`sqli`. `active_forms` gates whether POST forms may actually be
     submitted (only `sqli` does this today — see its module docstring for
     why `xss`/`csrf` don't submit POST forms even when this is enabled).
+
+    `authenticated`/`auth_cookies`/`auth_local_storage` are set by
+    `core/auth.py` after a successful login (only when
+    `--auth-username`/credentials were provided). `auth_cookies` holds the
+    session in Playwright's cookie format; `auth_local_storage` holds a
+    snapshot of every localStorage entry present right after login — many
+    SPAs authenticate via a bearer token kept in localStorage rather than a
+    cookie at all, and a plain `context.add_cookies(...)` does nothing for
+    that (localStorage is per-browser-context and starts empty in a
+    freshly-created one). Any scanner that opens its own browser context
+    (crawler, storage, clickjacking, xss, account_creation) should call
+    `core.browsers.apply_session(context, ctx)` right after creating it, to
+    inherit the logged-in session (both cookies and localStorage) instead of
+    starting each context logged out. httpx-based scanners need no such
+    wiring — the same cookies/bearer header are set directly on the shared
+    `client`, so every request through it is already authenticated.
     """
 
     target: str
@@ -30,6 +46,9 @@ class ScanContext:
     discovered_pages: set[str] = field(default_factory=set)
     discovered_forms: list[DiscoveredForm] = field(default_factory=list)
     active_forms: bool = False
+    authenticated: bool = False
+    auth_cookies: list[dict] = field(default_factory=list)
+    auth_local_storage: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
