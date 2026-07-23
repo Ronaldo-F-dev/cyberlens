@@ -3,13 +3,17 @@ served from a different (null/opaque) origin and check whether it renders.
 
 Complements the passive header check in `headers.py` (which only checks
 whether X-Frame-Options/CSP frame-ancestors are *present*) with a real
-browser-enforced confirmation of whether framing is *actually* possible.
+browser-enforced confirmation of whether framing is *actually* possible —
+run across every installed browser engine (Chromium/Firefox/WebKit), since
+a protection enforced by one engine but not another is itself worth
+knowing about.
 """
 
 from __future__ import annotations
 
-from playwright.async_api import async_playwright
+import base64
 
+from cyberlens.core.browsers import merge_engine_outputs, run_across_engines
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
@@ -22,6 +26,13 @@ class ClickjackingScanner(BaseScanner):
     name = "clickjacking"
 
     async def run(self, ctx: ScanContext) -> ScannerOutput:
+        async def check(engine_name: str, browser) -> ScannerOutput:
+            return await self._check_one_engine(ctx, browser)
+
+        per_engine = await run_across_engines(check)
+        return merge_engine_outputs(per_engine)
+
+    async def _check_one_engine(self, ctx: ScanContext, browser) -> ScannerOutput:
         output = ScannerOutput()
 
         wrapper_html = (
@@ -31,16 +42,17 @@ class ClickjackingScanner(BaseScanner):
             "</body></html>"
         )
 
-        async with async_playwright() as pw:
-            browser = await pw.chromium.launch(headless=True)
-            try:
-                context = await browser.new_context(ignore_https_errors=True)
-                page = await context.new_page()
-                await page.set_content(wrapper_html, timeout=_NAV_TIMEOUT_MS)
-                await page.wait_for_timeout(_FRAME_SETTLE_MS)
-                framed = await self._iframe_rendered(page)
-            finally:
-                await browser.close()
+        context = await browser.new_context(ignore_https_errors=True)
+        try:
+            page = await context.new_page()
+            await page.set_content(wrapper_html, timeout=_NAV_TIMEOUT_MS)
+            await page.wait_for_timeout(_FRAME_SETTLE_MS)
+            framed = await self._iframe_rendered(page)
+            screenshot_base64 = None
+            if framed:
+                screenshot_base64 = base64.b64encode(await page.screenshot()).decode()
+        finally:
+            await context.close()
 
         if framed:
             score = 6.5
@@ -63,6 +75,7 @@ class ClickjackingScanner(BaseScanner):
                     remediation="Add Content-Security-Policy: frame-ancestors 'self' (preferred) "
                     "or X-Frame-Options: DENY/SAMEORIGIN.",
                     affected_endpoint=ctx.target,
+                    screenshot_base64=screenshot_base64,
                 )
             )
         else:
