@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from playwright.async_api import async_playwright
 
+from cyberlens.core.candidates import get_testable_params, inject_param
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
@@ -34,7 +34,7 @@ class XSSScanner(BaseScanner):
 
     async def run(self, ctx: ScanContext) -> ScannerOutput:
         output = ScannerOutput()
-        candidates = _build_candidates(ctx)[:_MAX_CANDIDATES]
+        candidates = get_testable_params(ctx)[:_MAX_CANDIDATES]
 
         if not candidates:
             output.passed_controls.append(
@@ -73,7 +73,7 @@ class XSSScanner(BaseScanner):
     async def _test_param(self, browser, param_name: str, base_url: str) -> Finding | None:
         marker = f"__cyberlens_xss_{uuid.uuid4().hex[:12]}__"
         payload = _PAYLOAD_TEMPLATE.format(marker=marker)
-        test_url = _inject_param(base_url, param_name, payload)
+        test_url = inject_param(base_url, param_name, payload)
 
         context = await browser.new_context(ignore_https_errors=True)
         try:
@@ -109,28 +109,3 @@ class XSSScanner(BaseScanner):
             "responses; adopt a strict Content-Security-Policy as defense in depth.",
             affected_endpoint=test_url,
         )
-
-
-def _build_candidates(ctx: ScanContext) -> list[tuple[str, str]]:
-    """Return (param_name, base_url) pairs for every GET-testable input found."""
-    candidates: list[tuple[str, str]] = []
-
-    for page_url in ctx.discovered_pages:
-        params = dict(parse_qsl(urlsplit(page_url).query))
-        for name in params:
-            candidates.append((name, page_url))
-
-    for form in ctx.discovered_forms:
-        if form.method != "get":
-            continue
-        for field in form.fields:
-            candidates.append((field.name, form.action))
-
-    return candidates
-
-
-def _inject_param(url: str, name: str, value: str) -> str:
-    parts = urlsplit(url)
-    params = dict(parse_qsl(parts.query))
-    params[name] = value
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
