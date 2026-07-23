@@ -70,30 +70,63 @@ cyberlens scan https://example.com \
   --confirm-authorized \
   --timeout 15
 
-# Opt into active POST-form testing (SQL injection) — a second, distinct
-# confirmation is required since this submits real POST requests
+# Opt into active POST-form testing (SQL/NoSQL/SSTI/command/LDAP injection) —
+# a second, distinct confirmation is required since this submits real POST requests
 cyberlens scan https://example.com --active-forms
 ```
 
+### Scanning a local project instead of a live URL
+
+`cyberlens scan-local` runs a separate set of checks directly against a project's source
+tree on disk — no target URL, no network traffic to the project itself:
+
+```bash
+cyberlens scan-local ./my-project --output report.pdf
+cyberlens scan-local ./my-project --modules local_secrets,env_exposure --format json -o report.json
+```
+
+See the local-scan module table below. There is no authorization gate for `scan-local`,
+since scanning your own local files carries none of the risk `scan` guards against.
+
 ## What it checks
+
+### Live-target modules (`cyberlens scan`)
 
 | Module | Checks |
 |---|---|
 | `recon` | DNS records, resolved IP, server banner |
 | `headers` | CSP/HSTS/Permissions-Policy/COOP/COEP/CORP/X-Content-Type-Options presence, clickjacking protection, cookie flags (HttpOnly/Secure/SameSite), Cache-Control: no-store on session-bearing responses, CORS misconfiguration, X-Powered-By, deprecated X-XSS-Protection |
-| `tls` | Protocol version, cipher suite, certificate expiry, plaintext-HTTP detection |
-| `discovery` | Common sensitive paths (`/docs`, `/swagger`, `/.env`, `/.git/config`, `/admin`, source maps, ...), OpenAPI/Swagger schema parsing, GraphQL introspection, HTTP TRACE method |
+| `tls` | Protocol version, weak cipher suite (best-effort), certificate expiry, plaintext-HTTP detection |
+| `discovery` | Common sensitive paths (`/docs`, `/swagger`, `/.env`, `/.git/config`, `/admin`, source maps, dependency lockfiles, ...), directory-listing detection, OpenAPI/Swagger schema parsing, GraphQL introspection, HTTP TRACE method, dangerous HTTP methods (PUT/DELETE/CONNECT) advertised via `OPTIONS`, `robots.txt` internal-path disclosure |
+| `dns_hardening` | DNSSEC presence (DNSKEY record), AXFR zone-transfer exposure against each nameserver, common-subdomain enumeration |
 | `jwt` | JWT `alg:none` / weak-secret acceptance, auth-endpoint rate-limit probing |
-| `secrets` | Known secret patterns (Stripe/AWS/Google keys, PEM keys) leaked in responses, stack traces, internal route leakage in error messages |
+| `secrets` | Known secret patterns (Stripe/AWS/Google/GitHub/Firebase/Slack) leaked in responses, stack traces, internal route leakage in error messages |
 | `websocket` | Socket.IO handshake without auth, CORS wildcard, client-script version disclosure |
 | `storage` | localStorage/sessionStorage holding tokens or secrets, session cookies readable via `document.cookie`, mixed content — requires Playwright |
-| `crawler` | Follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — feeds `xss` and the endpoint-based scanners instead of relying only on a fixed path list |
+| `crawler` | Follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — feeds `xss`/`sri` and the endpoint-based scanners instead of relying only on a fixed path list |
 | `clickjacking` | Actively embeds the target in a real iframe and confirms whether it renders, instead of only checking header presence — requires Playwright |
 | `xss` | Injects a script payload into every discovered GET query parameter / GET form field and confirms **actual execution** in a real browser (not just string reflection) — requires Playwright |
 | `sqli` | Error-based (DB error signatures) and boolean-based blind (differential response) SQL injection testing on GET inputs always, POST form fields with `--active-forms` |
+| `ssti` | Server-Side Template Injection: arithmetic-evaluation payloads (`{{7*7}}` and Jinja2/Twig/Freemarker/ERB variants) on GET inputs always, POST forms with `--active-forms` |
+| `command_injection` | OS command injection via shell metacharacter payloads with detectable output markers, on GET inputs always, POST forms with `--active-forms` (no time-based blind testing — see module docstring) |
+| `nosql_injection` | MongoDB-style operator injection (`$ne`, `$gt`, ...) — error-based and boolean-blind, GET inputs always, POST forms with `--active-forms` |
+| `ldap_injection` | LDAP filter injection via metacharacter payloads and error-signature detection, GET inputs always, POST forms with `--active-forms` (no boolean-blind testing — too app-specific, see module docstring) |
+| `xxe` | XML External Entity injection against endpoints/forms that accept XML, using an out-of-band-safe local-file-read payload |
+| `sri` | Missing Subresource Integrity (`integrity` attribute) on externally-hosted `<script>`/`<link rel=stylesheet>` tags, across pages the crawler discovered |
 | `csrf` | Flags discovered POST forms with no field that looks like an anti-CSRF token — passive, never submits anything |
 | `email_security` | SPF record present/not wide-open (`+all`), DMARC present and enforced (not `p=none`), best-effort DKIM check against common selector names |
 | `waf` | Detects a WAF/CDN in front of the target via response header/cookie signatures (Cloudflare, Akamai, Sucuri, Imperva, Fastly, ...) plus an active probe (does a malicious-looking request get blocked differently than a benign one?) — informational, not a vulnerability by itself |
+| `infra_exposure` | Common exposed infrastructure services reachable from the target host: Redis, Elasticsearch, MongoDB, Memcached — unauthenticated-access checks only, never data-modifying |
+
+### Local-scan modules (`cyberlens scan-local`)
+
+| Module | Checks |
+|---|---|
+| `local_secrets` | Hardcoded secrets in source files, using the same pattern list as `secrets`/`storage` |
+| `env_exposure` | A `.env`-style file present at the project root but not excluded by `.gitignore` |
+| `dangerous_js` | `eval()`, `new Function()`, direct `innerHTML` assignment, `dangerouslySetInnerHTML`, `document.write()`, and `child_process.exec()`/`execSync()` usage in JS/TS/JSX/TSX/Vue source |
+| `local_sri` | Same missing-SRI check as `sri`, but against local HTML files — no network |
+| `dependencies` | Parses `package-lock.json`/`requirements.txt`/`Pipfile.lock`/`composer.lock` and checks each package version against the public [OSV.dev](https://osv.dev) advisory database — the only network traffic any local scanner sends, and only about public package metadata, never your code |
 
 **Multi-browser testing.** `storage`/`clickjacking`/`xss` run their checks across every
 Playwright engine you have installed (Chromium/Firefox/WebKit), not just one. A protection
@@ -108,19 +141,20 @@ a successful clickjacking iframe embed), a PNG screenshot is captured and embedd
 directly in the PDF/HTML report as visual proof, alongside the usual text evidence.
 
 **Safety boundary — GET is always safe to test, POST requires `--active-forms`.**
-GET requests are conventionally side-effect-free per HTTP semantics, so `xss` and `sqli`
-always test GET query parameters and GET forms. POST forms found by `crawler` are listed
-(method, action, fields) in its summary finding but are **never** submitted unless you
-pass `--active-forms` — doing so automatically could trigger real actions (account
-changes, payments, deletions) on a live target. Enabling it prints a distinct disclaimer
-and requires its own confirmation (or `--confirm-active-forms`), separate from the
-general authorization confirmation. Even with `--active-forms` on, `csrf` still never
-submits anything — see its module docstring for why a meaningful *active* CSRF PoC needs
-an authenticated session this tool doesn't manage.
+GET requests are conventionally side-effect-free per HTTP semantics, so `xss`, `sqli`,
+`ssti`, `command_injection`, `nosql_injection`, and `ldap_injection` always test GET query
+parameters and GET forms. POST forms found by `crawler` are listed (method, action,
+fields) in its summary finding but are **never** submitted unless you pass
+`--active-forms` — doing so automatically could trigger real actions (account changes,
+payments, deletions) on a live target. Enabling it prints a distinct disclaimer and
+requires its own confirmation (or `--confirm-active-forms`), separate from the general
+authorization confirmation. Even with `--active-forms` on, `csrf` still never submits
+anything — see its module docstring for why a meaningful *active* CSRF PoC needs an
+authenticated session this tool doesn't manage.
 
-**Still out of scope:** NoSQLi/SSTI payload testing, IDOR/mass-assignment probing, and
-time-based blind SQLi (deliberately skipped — see `sqli.py`'s docstring). Natural
-candidates for a future module.
+**Still out of scope:** IDOR/mass-assignment probing and time-based blind injection
+(SQLi/command/LDAP — deliberately skipped as too noisy/slow for an automated scan; see
+each module's docstring). Natural candidates for a future module.
 
 ## Architecture
 
@@ -137,21 +171,34 @@ src/cyberlens/
 │   ├── i18n.py                    # Report string translations (en/fr)
 │   ├── http_client.py               # Shared httpx.AsyncClient config
 │   └── engine.py                # Orchestrates scanners, stamps scanner names, builds ScanResult
-├── scanners/                # One module per check category (see table above)
+├── scanners/                # One module per live-target check category (see table above)
+├── local/                   # `scan-local` mode: filesystem-based context/engine + local scanners
+│   ├── base.py                # LocalScanContext/LocalBaseScanner (no httpx target — a file list)
+│   ├── engine.py               # Walks the project once, dispatches selected local scanners
+│   └── scanners/                 # local_secrets, env_exposure, dangerous_js, local_sri, dependencies
 └── reporting/
     ├── templates/report.html.j2  # Jinja2 report template
     ├── static/report.css          # Print/PDF styling
-    └── generator.py                 # Renders PDF/HTML/JSON via WeasyPrint
+    └── generator.py                 # Renders PDF/HTML/JSON via WeasyPrint (target is a URL or a
+                                      # local path — the template only ever displays it as text)
 ```
 
 Scanners run in three staged batches so `discovery`/`crawler` can populate found
 endpoints/pages/forms before the scanners that target them run:
-`(recon, headers, tls, storage, clickjacking)` → `(discovery, crawler)` →
-`(jwt, secrets, websocket, xss, sqli, csrf)`. A scanner that raises is caught by the
-engine and recorded as a non-fatal `ScanResult.errors` entry instead of aborting the scan
-— this is how having *no* Playwright browser installed at all degrades gracefully for
-`storage`/`clickjacking`/`xss` (any subset of Chromium/Firefox/WebKit being installed is
-enough to run them; see `core/browsers.py`).
+`(recon, headers, tls, storage, clickjacking, email_security, waf, infra_exposure, dns_hardening)`
+→ `(discovery, crawler)` →
+`(jwt, secrets, websocket, xss, sqli, sri, csrf, ssti, command_injection, nosql_injection, ldap_injection, xxe)`.
+A scanner that raises is caught by the engine and recorded as a non-fatal
+`ScanResult.errors` entry instead of aborting the scan — this is how having *no*
+Playwright browser installed at all degrades gracefully for `storage`/`clickjacking`/`xss`
+(any subset of Chromium/Firefox/WebKit being installed is enough to run them; see
+`core/browsers.py`).
+
+`scan-local` uses a separate, single-stage engine (`local/engine.py`): it walks the
+project directory once (skipping `.git`/`node_modules`/`venv`/build-output directories),
+then runs every selected local scanner concurrently against the resulting file list —
+there's no multi-stage dependency chain since local scanners don't discover new files for
+each other the way `discovery`/`crawler` feed the live-target scanners.
 
 An engine-level preflight request also runs before any scanner: a TLS certificate
 verification failure (hostname mismatch, self-signed, expired chain) becomes a real
