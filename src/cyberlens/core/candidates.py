@@ -15,19 +15,33 @@ from cyberlens.scanners.base import ScanContext
 
 
 def get_testable_params(ctx: ScanContext) -> list[tuple[str, str]]:
-    """Return (param_name, base_url) for every GET-testable input discovered."""
+    """Return (param_name, base_url) for every GET-testable input discovered.
+
+    Deduplicated by (param_name, path): the same input is often discoverable
+    two ways (a crawled page's own query string, and a GET form on some page
+    that submits to that same path) — testing it twice would send twice the
+    requests and report the same vulnerability under two separate findings.
+    """
+    seen: set[tuple[str, str]] = set()
     candidates: list[tuple[str, str]] = []
+
+    def add(name: str, base_url: str) -> None:
+        key = (name, urlsplit(base_url).path)
+        if key in seen:
+            return
+        seen.add(key)
+        candidates.append((name, base_url))
 
     for page_url in ctx.discovered_pages:
         params = dict(parse_qsl(urlsplit(page_url).query))
         for name in params:
-            candidates.append((name, page_url))
+            add(name, page_url)
 
     for form in ctx.discovered_forms:
         if form.method != "get":
             continue
         for field in form.fields:
-            candidates.append((field.name, form.action))
+            add(field.name, form.action)
 
     return candidates
 

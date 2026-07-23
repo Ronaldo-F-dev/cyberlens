@@ -40,6 +40,28 @@ def test_get_testable_params_includes_get_forms_only(http_client):
     assert not any(name == "username" for name, _ in candidates)
 
 
+def test_get_testable_params_dedupes_same_param_and_path(http_client):
+    """A page's own query string and a GET form pointing at the same path
+    both surface param 'q' on /search — that's the same injection point and
+    must only be tested (and reported) once."""
+    ctx = make_ctx("https://target.test/", http_client)
+    ctx.discovered_pages.add("https://target.test/search?q=widgets")
+    ctx.discovered_forms.append(
+        DiscoveredForm(
+            page_url="https://target.test/",
+            action="https://target.test/search",
+            method="get",
+            fields=[FormField(name="q")],
+        )
+    )
+
+    candidates = get_testable_params(ctx)
+
+    assert candidates.count(("q", "https://target.test/search?q=widgets")) == 1
+    assert not any(c == ("q", "https://target.test/search") for c in candidates)
+    assert len(candidates) == 1
+
+
 def test_post_testable_forms_empty_by_default(http_client):
     ctx = make_ctx("https://target.test/", http_client)
     ctx.discovered_forms.append(
