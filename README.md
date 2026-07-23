@@ -127,7 +127,9 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `csrf` | Flags discovered POST forms with no field that looks like an anti-CSRF token — passive, never submits anything |
 | `email_security` | SPF record present/not wide-open (`+all`), DMARC present and enforced (not `p=none`), best-effort DKIM check against common selector names |
 | `waf` | Detects a WAF/CDN in front of the target via response header/cookie signatures (Cloudflare, Akamai, Sucuri, Imperva, Fastly, ...) plus an active probe (does a malicious-looking request get blocked differently than a benign one?) — informational, not a vulnerability by itself |
-| `infra_exposure` | Common exposed infrastructure services reachable from the target host: Redis, Elasticsearch, MongoDB, Memcached — unauthenticated-access checks only, never data-modifying |
+| `infra_exposure` | Common exposed infrastructure/admin services reachable from the target host: Elasticsearch, Kibana, Grafana, Prometheus, RabbitMQ Management, Docker API, Kubernetes Dashboard, MinIO Console, Jenkins (HTTP fingerprinting), plus real default-credential authentication attempts against Redis, MySQL, and PostgreSQL (mysql_native_password / Postgres MD5-or-cleartext handshakes implemented directly, no DB client dependency), plus an MSSQL reachability-only check (TDS PRELOGIN, no login attempt — see module docstring) — a Finding is only raised on confirmed unauthenticated/default-credential access, never merely because a port is open |
+| `param_fuzzing` | Boundary/edge-case input validation testing (CWE-20): empty, 5000-char, negative, integer-overflow, null-byte, and unicode/control-character values on every discovered GET parameter/form field, flagging unhandled 5xx errors (especially when a stack trace leaks) that a benign value doesn't trigger — distinct from the injection-specific scanners above, which each target one unsafe sink |
+| `account_creation` | Attempts **one** real registration via a discovered signup form (heuristic match) and flags if it succeeds with no CAPTCHA/bot-protection challenge — requires `--active-forms`; does not log in or explore the app afterward; submitted email always uses the `example.com` domain (RFC 2606, never delivers real mail) |
 
 ### Local-scan modules (`cyberlens scan-local`)
 
@@ -151,15 +153,23 @@ away. Only Chromium is required — engines that aren't installed are skipped.
 a successful clickjacking iframe embed), a PNG screenshot is captured and embedded
 directly in the PDF/HTML report as visual proof, alongside the usual text evidence.
 
+**Full endpoint/form listing.** The report's "Discovered Endpoints" section lists every
+path/URL `discovery`/`crawler` confirmed reachable and every form `crawler` found (page,
+action, method, fields) in full — not a truncated summary — so you can see exactly what
+was probed, not just what turned out to be a finding.
+
 **Safety boundary — GET is always safe to test, POST requires `--active-forms`.**
 GET requests are conventionally side-effect-free per HTTP semantics, so `xss`, `sqli`,
-`ssti`, `command_injection`, `nosql_injection`, and `ldap_injection` always test GET query
-parameters and GET forms. POST forms found by `crawler` are listed (method, action,
-fields) in its summary finding but are **never** submitted unless you pass
-`--active-forms` — doing so automatically could trigger real actions (account changes,
-payments, deletions) on a live target. Enabling it prints a distinct disclaimer and
-requires its own confirmation (or `--confirm-active-forms`), separate from the general
-authorization confirmation. Even with `--active-forms` on, `csrf` still never submits
+`ssti`, `command_injection`, `nosql_injection`, `ldap_injection`, and `param_fuzzing`
+always test GET query parameters and GET forms. POST forms found by `crawler` are listed
+(method, action, fields) in its summary finding but are **never** submitted unless you
+pass `--active-forms` — doing so automatically could trigger real actions (account
+changes, payments, deletions) on a live target. Enabling it prints a distinct disclaimer
+and requires its own confirmation (or `--confirm-active-forms`), separate from the
+general authorization confirmation. `account_creation` is entirely gated behind
+`--active-forms` (it has no GET-only mode at all, since registering an account is
+inherently a POST) and additionally makes at most one attempt, skipping entirely if the
+form is CAPTCHA-protected. Even with `--active-forms` on, `csrf` still never submits
 anything — see its module docstring for why a meaningful *active* CSRF PoC needs an
 authenticated session this tool doesn't manage.
 
@@ -198,7 +208,7 @@ Scanners run in three staged batches so `discovery`/`crawler` can populate found
 endpoints/pages/forms before the scanners that target them run:
 `(recon, headers, tls, storage, clickjacking, email_security, waf, infra_exposure, dns_hardening)`
 → `(discovery, crawler)` →
-`(jwt, secrets, websocket, xss, sqli, sri, csrf, ssti, command_injection, nosql_injection, ldap_injection, xxe)`.
+`(jwt, secrets, websocket, xss, sqli, sri, csrf, ssti, command_injection, nosql_injection, ldap_injection, xxe, param_fuzzing, account_creation)`.
 A scanner that raises is caught by the engine and recorded as a non-fatal
 `ScanResult.errors` entry instead of aborting the scan — this is how having *no*
 Playwright browser installed at all degrades gracefully for `storage`/`clickjacking`/`xss`
