@@ -17,7 +17,11 @@ from cyberlens.core.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from cyberlens.core.models import ScanResult
 from cyberlens.reporting.generator import generate_report
 
-app = typer.Typer(add_completion=False, help="CyberLens — automated web/API security scanner.")
+app = typer.Typer(
+    add_completion=False,
+    help="CyberLens — automated web/API security scanner.",
+    no_args_is_help=True,
+)
 console = Console()
 
 

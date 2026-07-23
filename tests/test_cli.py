@@ -153,3 +153,11 @@ def test_scan_accepts_french_language(tmp_path, monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert "Rapport de Pentest" in output_path.read_text()
+
+
+def test_bare_invocation_shows_command_list_instead_of_erroring():
+    result = runner.invoke(app, [])
+
+    assert "Missing command" not in result.output
+    assert "scan" in result.output
+    assert "Usage:" in result.output
