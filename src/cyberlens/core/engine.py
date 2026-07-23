@@ -26,6 +26,7 @@ from cyberlens.scanners.nosql_injection import NoSQLInjectionScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
 from cyberlens.scanners.sqli import SQLiScanner
+from cyberlens.scanners.sri import SRIScanner
 from cyberlens.scanners.ssti import SSTIScanner
 from cyberlens.scanners.storage import StorageScanner
 from cyberlens.scanners.tls import TLSScanner
@@ -47,6 +48,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "clickjacking": ClickjackingScanner,
     "xss": XSSScanner,
     "sqli": SQLiScanner,
+    "sri": SRIScanner,
     "csrf": CSRFScanner,
     "email_security": EmailSecurityScanner,
     "waf": WAFScanner,
@@ -71,6 +73,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "websocket",
         "xss",
         "sqli",
+        "sri",
         "csrf",
         "ssti",
         "command_injection",
