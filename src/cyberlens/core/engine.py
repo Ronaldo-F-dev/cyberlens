@@ -13,6 +13,7 @@ from cyberlens.core.http_client import build_client
 from cyberlens.core.models import Finding, ScanResult
 from cyberlens.scanners.base import BaseScanner, ScanContext
 from cyberlens.scanners.clickjacking import ClickjackingScanner
+from cyberlens.scanners.command_injection import CommandInjectionScanner
 from cyberlens.scanners.crawler import CrawlerScanner
 from cyberlens.scanners.csrf import CSRFScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
@@ -20,14 +21,18 @@ from cyberlens.scanners.email_security import EmailSecurityScanner
 from cyberlens.scanners.headers import HeadersScanner
 from cyberlens.scanners.infra_exposure import InfraExposureScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
+from cyberlens.scanners.ldap_injection import LDAPInjectionScanner
+from cyberlens.scanners.nosql_injection import NoSQLInjectionScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
 from cyberlens.scanners.sqli import SQLiScanner
+from cyberlens.scanners.ssti import SSTIScanner
 from cyberlens.scanners.storage import StorageScanner
 from cyberlens.scanners.tls import TLSScanner
 from cyberlens.scanners.waf import WAFScanner
 from cyberlens.scanners.websocket import WebSocketScanner
 from cyberlens.scanners.xss import XSSScanner
+from cyberlens.scanners.xxe import XXEScanner
 
 ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "recon": ReconScanner,
@@ -46,6 +51,11 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "email_security": EmailSecurityScanner,
     "waf": WAFScanner,
     "infra_exposure": InfraExposureScanner,
+    "ssti": SSTIScanner,
+    "command_injection": CommandInjectionScanner,
+    "nosql_injection": NoSQLInjectionScanner,
+    "ldap_injection": LDAPInjectionScanner,
+    "xxe": XXEScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
@@ -55,7 +65,19 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
 _STAGES: tuple[tuple[str, ...], ...] = (
     ("recon", "headers", "tls", "storage", "clickjacking", "email_security", "waf", "infra_exposure"),
     ("discovery", "crawler"),
-    ("jwt", "secrets", "websocket", "xss", "sqli", "csrf"),
+    (
+        "jwt",
+        "secrets",
+        "websocket",
+        "xss",
+        "sqli",
+        "csrf",
+        "ssti",
+        "command_injection",
+        "nosql_injection",
+        "ldap_injection",
+        "xxe",
+    ),
 )
 
 
