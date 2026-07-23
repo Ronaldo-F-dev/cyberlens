@@ -275,6 +275,41 @@ def test_scan_local_rejects_unknown_module(tmp_path, monkeypatch):
     assert "Unknown module" in result.output
 
 
+def test_install_browsers_invokes_playwright_cli(monkeypatch):
+    captured_argv = []
+
+    def fake_playwright_main():
+        import sys
+
+        captured_argv.append(list(sys.argv))
+
+    monkeypatch.setattr("playwright.__main__.main", fake_playwright_main)
+
+    result = runner.invoke(app, ["install-browsers", "--engines", "chromium,firefox"])
+
+    assert result.exit_code == 0, result.output
+    assert captured_argv == [["playwright", "install", "chromium", "firefox"]]
+
+
+def test_install_browsers_rejects_unknown_engine():
+    result = runner.invoke(app, ["install-browsers", "--engines", "not-a-browser"])
+
+    assert result.exit_code == 1
+    assert "Unknown engine" in result.output
+
+
+def test_install_browsers_reports_failure_exit_code(monkeypatch):
+    def fake_playwright_main():
+        raise SystemExit(1)
+
+    monkeypatch.setattr("playwright.__main__.main", fake_playwright_main)
+
+    result = runner.invoke(app, ["install-browsers"])
+
+    assert result.exit_code == 1
+    assert "Browser download failed" in result.output
+
+
 def test_bare_invocation_shows_command_list_instead_of_erroring():
     result = runner.invoke(app, [])
 

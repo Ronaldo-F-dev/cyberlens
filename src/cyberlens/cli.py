@@ -40,6 +40,47 @@ def main(ctx: typer.Context) -> None:
         raise typer.Exit()
 
 
+@app.command("install-browsers")
+def install_browsers(
+    engines: str = typer.Option(
+        "chromium",
+        "--engines",
+        help="Comma-separated Playwright engines to install: chromium, firefox, webkit.",
+    ),
+) -> None:
+    """Download the Playwright browser engine(s) used by storage/clickjacking/xss/crawler.
+
+    Not required for the rest of CyberLens (headers/tls/discovery/injection scanners, and
+    scan-local, all work without it) — only the browser-driven checks need it. Safe to
+    run again later to add another engine.
+    """
+    engine_list = [e.strip() for e in engines.split(",") if e.strip()]
+    unknown = set(engine_list) - {"chromium", "firefox", "webkit"}
+    if unknown:
+        console.print(f"[red]Unknown engine(s): {', '.join(sorted(unknown))}[/red]")
+        raise typer.Exit(code=1)
+
+    console.print(f"[bold green]Downloading Playwright engine(s): {', '.join(engine_list)}...[/bold green]")
+
+    import sys
+
+    from playwright.__main__ import main as playwright_main
+
+    original_argv = sys.argv
+    try:
+        sys.argv = ["playwright", "install"] + engine_list
+        try:
+            playwright_main()
+        except SystemExit as exc:
+            if exc.code not in (0, None):
+                console.print(f"[red]Browser download failed (exit code {exc.code}).[/red]")
+                raise typer.Exit(code=1)
+    finally:
+        sys.argv = original_argv
+
+    console.print("[bold green]Done.[/bold green]")
+
+
 _DISCLAIMER = (
     "[bold red]CyberLens is a security scanning tool.[/bold red] Only scan targets you own or "
     "have explicit, documented authorization to test. Unauthorized scanning of third-party "
