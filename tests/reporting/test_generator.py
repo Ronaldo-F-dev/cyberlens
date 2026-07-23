@@ -50,6 +50,23 @@ def test_render_html_omits_screenshot_section_when_absent():
     assert "Evidence (Screenshot)" not in html
 
 
+def test_render_html_uses_ai_summary_when_present():
+    result = _sample_result()
+    result.ai_executive_summary = "This is the AI-written narrative summary."
+    result.ai_summary_provider = "OpenRouter (poolside/laguna-s-2.1:free)"
+
+    html = render_html(result)
+
+    assert "This is the AI-written narrative summary." in html
+    assert "OpenRouter (poolside/laguna-s-2.1:free)" in html
+
+
+def test_render_html_falls_back_to_static_summary_without_ai():
+    html = render_html(_sample_result())
+    assert "Generated with AI assistance" not in html
+    assert "A security audit of" in html
+
+
 def test_generate_report_json(tmp_path):
     path = generate_report(_sample_result(), tmp_path / "report.json", "json")
     data = json.loads(path.read_text())

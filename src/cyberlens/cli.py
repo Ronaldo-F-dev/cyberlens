@@ -11,7 +11,9 @@ from rich.console import Console
 from rich.table import Table
 
 from cyberlens import __version__
+from cyberlens.core.ai_summary import generate_executive_summary
 from cyberlens.core.engine import ALL_SCANNERS, run_scan
+from cyberlens.core.models import ScanResult
 from cyberlens.reporting.generator import generate_report
 
 app = typer.Typer(add_completion=False, help="CyberLens — automated web/API security scanner.")
@@ -72,6 +74,12 @@ def scan(
         "--confirm-active-forms",
         help="Confirm real POST submissions for --active-forms (skips the interactive prompt).",
     ),
+    ai_summary: bool = typer.Option(
+        True,
+        "--ai-summary/--no-ai-summary",
+        help="Generate the executive summary with an LLM (sends target/finding titles to a "
+        "third-party API — see README). Falls back to the static summary if unavailable.",
+    ),
 ) -> None:
     """Scan TARGET and write a security report to OUTPUT."""
     console.print(_DISCLAIMER)
@@ -108,7 +116,9 @@ def scan(
 
     with console.status(f"[bold green]Scanning {target}..."):
         result = asyncio.run(
-            run_scan(target, modules=selected_modules, timeout=timeout, active_forms=active_forms)
+            _scan_and_summarize(
+                target, selected_modules, timeout, active_forms, ai_summary
+            )
         )
 
     _print_summary(result)
@@ -118,6 +128,26 @@ def scan(
 
     report_path = generate_report(result, output, format)
     console.print(f"\n[bold green]Report written to {report_path}[/bold green]")
+
+
+async def _scan_and_summarize(
+    target: str,
+    selected_modules: list[str] | None,
+    timeout: float,
+    active_forms: bool,
+    ai_summary: bool,
+) -> ScanResult:
+    result = await run_scan(target, modules=selected_modules, timeout=timeout, active_forms=active_forms)
+
+    if ai_summary:
+        summary, provider_or_error = await generate_executive_summary(result)
+        if summary:
+            result.ai_executive_summary = summary
+            result.ai_summary_provider = provider_or_error
+        else:
+            result.errors.append(f"ai_summary: {provider_or_error}")
+
+    return result
 
 
 def _print_summary(result) -> None:

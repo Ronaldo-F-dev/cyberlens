@@ -93,6 +93,12 @@ section h2 {
     margin-bottom: 0.8em;
 }
 
+.ai-disclosure {
+    font-size: 8.5pt;
+    font-style: italic;
+    color: #777;
+}
+
 table.methodology {
     width: 100%;
     border-collapse: collapse;

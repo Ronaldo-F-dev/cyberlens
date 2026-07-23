@@ -83,6 +83,14 @@ class ScanResult(BaseModel):
     errors: list[str] = Field(
         default_factory=list, description="Non-fatal scanner errors (e.g. timeouts)"
     )
+    ai_executive_summary: str | None = Field(
+        default=None,
+        description="AI-generated executive summary prose, when at least one configured "
+        "LLM provider/model succeeded. Falls back to a static templated summary if absent.",
+    )
+    ai_summary_provider: str | None = Field(
+        default=None, description="Which provider/model produced ai_executive_summary."
+    )
 
     @property
     def severity_counts(self) -> dict[str, int]:

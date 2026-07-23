@@ -48,6 +48,11 @@
 
 <section>
     <h2>1. Executive Summary</h2>
+    {% if result.ai_executive_summary %}
+    <p>{{ result.ai_executive_summary }}</p>
+    <p class="ai-disclosure">Generated with AI assistance ({{ result.ai_summary_provider }}) from
+        this scan's own findings. Verify against Section 4 before distribution.</p>
+    {% else %}
     <p>
         A security audit of <strong>{{ result.target }}</strong> was performed on
         {{ result.scan_date }} using CyberLens. The scan identified
@@ -66,6 +71,7 @@
     </p>
     {% else %}
     <p>No findings were identified by the modules run in this scan.</p>
+    {% endif %}
     {% endif %}
 </section>
 

@@ -25,6 +25,8 @@ dependencies = [
     "lxml>=5.1",
     "pyfiglet>=1.0",
     "playwright>=1.42",
+    "openai>=1.30",
+    "python-dotenv>=1.0",
 ]
 
 [project.optional-dependencies]

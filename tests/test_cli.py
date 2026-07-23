@@ -1,3 +1,4 @@
+import pytest
 from typer.testing import CliRunner
 
 import cyberlens.cli as cli_module
@@ -25,6 +26,18 @@ def _fake_scan_result() -> ScanResult:
 
 async def _fake_run_scan(target, modules=None, timeout=10.0, active_forms=False):
     return _fake_scan_result()
+
+
+async def _fake_generate_executive_summary(result):
+    return None, "AI summary disabled in tests"
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ai_summary_calls(monkeypatch):
+    # Every test here drives the real `scan` command, which would otherwise call
+    # the real generate_executive_summary() and hit live third-party APIs using
+    # whatever keys happen to be in the environment/.env — tests must never do that.
+    monkeypatch.setattr(cli_module, "generate_executive_summary", _fake_generate_executive_summary)
 
 
 def test_scan_writes_json_report(tmp_path, monkeypatch):
