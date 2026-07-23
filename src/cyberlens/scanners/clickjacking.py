@@ -12,6 +12,7 @@ knowing about.
 from __future__ import annotations
 
 import base64
+from urllib.parse import urlsplit
 
 from cyberlens.core.browsers import merge_engine_outputs, run_across_engines
 from cyberlens.core.cvss import severity_from_score
@@ -47,7 +48,7 @@ class ClickjackingScanner(BaseScanner):
             page = await context.new_page()
             await page.set_content(wrapper_html, timeout=_NAV_TIMEOUT_MS)
             await page.wait_for_timeout(_FRAME_SETTLE_MS)
-            framed = await self._iframe_rendered(page)
+            framed = await self._iframe_rendered(page, ctx.target)
             screenshot_base64 = None
             if framed:
                 screenshot_base64 = base64.b64encode(await page.screenshot()).decode()
@@ -89,7 +90,20 @@ class ClickjackingScanner(BaseScanner):
 
         return output
 
-    async def _iframe_rendered(self, page) -> bool:
+    async def _iframe_rendered(self, page, target_url: str) -> bool:
+        """Whether the iframe actually loaded the target, not a browser's own
+        "this page refused to connect" substitute page.
+
+        `document.body.innerHTML.length > 0` alone is not a reliable signal:
+        when a browser blocks framing due to X-Frame-Options, some engines
+        (Firefox) render their own internal error page *inside* the frame
+        with real, non-empty content ("Nightly Can't Open This Page..."),
+        which a naive "does the frame have content" check misreads as a
+        successful embed. Confirmed empirically: a genuinely framed page
+        reports `frame.url` equal to the real target on every engine tested;
+        a blocked one reports an engine-specific placeholder instead
+        (`chrome-error://...` on Chromium, an empty string on Firefox).
+        """
         try:
             handle = await page.query_selector("#cyberlens-target")
             if handle is None:
@@ -97,6 +111,13 @@ class ClickjackingScanner(BaseScanner):
             frame = await handle.content_frame()
             if frame is None:
                 return False
+
+            frame_url = (frame.url or "").strip()
+            if not frame_url or frame_url.startswith(("chrome-error://", "about:")):
+                return False
+            if urlsplit(frame_url).netloc != urlsplit(target_url).netloc:
+                return False  # frame ended up somewhere other than the target — not a real embed
+
             return bool(await frame.evaluate("() => document.body && document.body.innerHTML.length > 0"))
         except Exception:
             return False
