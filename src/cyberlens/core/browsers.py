@@ -56,13 +56,24 @@ async def run_across_engines(callback: EngineCallback) -> dict[str, ScannerOutpu
     """Call `callback(engine_name, browser)` for every Playwright engine that
     launches successfully; engines that aren't installed are skipped.
 
-    Raises RuntimeError if not a single engine could be launched, so the
-    caller's exception propagates to the scan engine and is recorded as a
-    non-fatal error — the same behavior as before this module existed, when
-    a missing Chromium install meant the whole check was skipped.
+    A failure *during* one engine's callback (a navigation timeout, most
+    commonly — real targets under concurrent load from the rest of a `--full`
+    scan can be slow) is caught and recorded the same way a launch failure
+    is, rather than aborting the whole function: chromium timing out must
+    not prevent firefox/webkit from still being tried. Earlier versions of
+    this function let such an exception propagate immediately, silently
+    skipping every engine after the one that failed — on a system with all
+    three installed, a single slow chromium response meant firefox/webkit
+    were never even attempted, when either might have succeeded fine.
+
+    Raises RuntimeError only if not a single engine produced a result at
+    all, so the caller's exception propagates to the scan engine and is
+    recorded as a non-fatal error — the same behavior as before this module
+    existed, when a missing Chromium install meant the whole check was
+    skipped.
     """
     results: dict[str, ScannerOutput] = {}
-    launch_errors: list[str] = []
+    errors: list[str] = []
 
     async with async_playwright() as pw:
         for engine_name in ENGINES:
@@ -70,15 +81,17 @@ async def run_across_engines(callback: EngineCallback) -> dict[str, ScannerOutpu
             try:
                 browser = await browser_type.launch(headless=True)
             except Exception as exc:
-                launch_errors.append(f"{engine_name}: {exc}")
+                errors.append(f"{engine_name}: {exc}")
                 continue
             try:
                 results[engine_name] = await callback(engine_name, browser)
+            except Exception as exc:
+                errors.append(f"{engine_name}: {exc}")
             finally:
                 await browser.close()
 
     if not results:
-        raise RuntimeError(f"No Playwright browser engine available ({'; '.join(launch_errors)})")
+        raise RuntimeError(f"No Playwright browser engine available ({'; '.join(errors)})")
 
     return results
 

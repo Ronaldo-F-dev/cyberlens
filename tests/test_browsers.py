@@ -1,12 +1,16 @@
-"""Tests for the cross-engine merge logic in core/browsers.py.
+"""Tests for core/browsers.py.
 
-`run_across_engines` itself launches real Playwright browsers and is
-exercised manually end-to-end (see storage.py/xss.py/clickjacking.py,
-which all depend on it) rather than here — these tests cover
-`merge_engine_outputs`, which is pure and doesn't need a browser.
+`run_across_engines`'s actual browser launching is exercised manually
+end-to-end (see storage.py/xss.py/clickjacking.py, which all depend on
+it) — real Chromium/Firefox/WebKit aren't started here. Its per-engine
+error-handling logic (a callback failure on one engine must not prevent
+the others from being tried) *is* tested directly below, using a fake
+`async_playwright()` so no real browser is needed. `merge_engine_outputs`
+is pure and needs no mocking at all.
 """
 
-from cyberlens.core.browsers import merge_engine_outputs
+import cyberlens.core.browsers as browsers_module
+from cyberlens.core.browsers import merge_engine_outputs, run_across_engines
 from cyberlens.core.models import Finding, PassedControl, Severity
 from cyberlens.scanners.base import ScannerOutput
 
@@ -77,3 +81,91 @@ def test_empty_input_yields_empty_output():
     merged = merge_engine_outputs({})
     assert merged.findings == []
     assert merged.passed_controls == []
+
+
+class _FakeBrowser:
+    async def close(self):
+        pass
+
+
+class _FakeBrowserType:
+    async def launch(self, headless=True):
+        return _FakeBrowser()
+
+
+class _FailingLaunchBrowserType:
+    async def launch(self, headless=True):
+        raise RuntimeError("not installed")
+
+
+class _FakePlaywrightCM:
+    def __init__(self, browser_types):
+        for name, browser_type in browser_types.items():
+            setattr(self, name, browser_type)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return False
+
+
+async def test_run_across_engines_continues_after_one_engine_callback_fails(monkeypatch):
+    """Regression test: a real-world timeout on chromium (the first engine
+    tried) must not prevent firefox/webkit from being attempted too — an
+    earlier version let the exception propagate immediately, silently
+    skipping every engine after the failing one."""
+    monkeypatch.setattr(
+        browsers_module,
+        "async_playwright",
+        lambda: _FakePlaywrightCM(
+            {"chromium": _FakeBrowserType(), "firefox": _FakeBrowserType(), "webkit": _FakeBrowserType()}
+        ),
+    )
+
+    async def callback(engine_name, browser):
+        if engine_name == "chromium":
+            raise TimeoutError("chromium timed out")
+        return ScannerOutput(passed_controls=[PassedControl(label=f"ok-{engine_name}", detail="")])
+
+    results = await run_across_engines(callback)
+
+    assert "chromium" not in results
+    assert "firefox" in results
+    assert "webkit" in results
+
+
+async def test_run_across_engines_skips_engines_that_fail_to_launch(monkeypatch):
+    monkeypatch.setattr(
+        browsers_module,
+        "async_playwright",
+        lambda: _FakePlaywrightCM(
+            {"chromium": _FakeBrowserType(), "firefox": _FailingLaunchBrowserType(), "webkit": _FakeBrowserType()}
+        ),
+    )
+
+    async def callback(engine_name, browser):
+        return ScannerOutput(passed_controls=[PassedControl(label=f"ok-{engine_name}", detail="")])
+
+    results = await run_across_engines(callback)
+
+    assert set(results.keys()) == {"chromium", "webkit"}
+
+
+async def test_run_across_engines_raises_when_every_engine_fails(monkeypatch):
+    monkeypatch.setattr(
+        browsers_module,
+        "async_playwright",
+        lambda: _FakePlaywrightCM(
+            {"chromium": _FailingLaunchBrowserType(), "firefox": _FailingLaunchBrowserType(), "webkit": _FailingLaunchBrowserType()}
+        ),
+    )
+
+    async def callback(engine_name, browser):
+        return ScannerOutput()
+
+    try:
+        await run_across_engines(callback)
+        assert False, "expected RuntimeError"
+    except RuntimeError as exc:
+        assert "No Playwright browser engine available" in str(exc)
