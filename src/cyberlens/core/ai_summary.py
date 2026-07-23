@@ -16,13 +16,15 @@ fallback keys/services tried after it.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 
 from dotenv import load_dotenv
 from openai import APIError, AsyncOpenAI
 
 from cyberlens.core.i18n import DEFAULT_LANGUAGE
-from cyberlens.core.models import ScanResult
+from cyberlens.core.models import Finding, PassedControl, ScanResult
 
 load_dotenv()
 
@@ -44,6 +46,9 @@ _LANGUAGE_INSTRUCTIONS = {
     "en": "Write the summary in English.",
     "fr": "Write the summary in French (Français).",
 }
+
+_TRANSLATION_MAX_TOKENS = 4000
+_TRANSLATION_LANGUAGE_NAMES = {"fr": "French (Français)"}
 
 
 def _build_attempts() -> list[tuple[str, str, str, str]]:
@@ -132,3 +137,126 @@ async def generate_executive_summary(
             await client.close()
 
     return None, last_error
+
+
+_TRANSLATABLE_FINDING_FIELDS = ("title", "description", "impact", "remediation")
+_TRANSLATABLE_CONTROL_FIELDS = ("label", "detail")
+
+
+def _collect_translatable_items(result: ScanResult) -> list[tuple[Finding | PassedControl, str, str]]:
+    """Returns (object, field_name, original_text) for every translatable string.
+
+    Deliberately excludes `evidence`/`affected_endpoint`/`cvss_vector`/`cwe`: those are
+    raw technical data (HTTP requests/responses, header names, URLs, identifiers) that
+    must stay verbatim, not natural-language prose to translate.
+    """
+    items: list[tuple[Finding | PassedControl, str, str]] = []
+    for finding in result.findings:
+        for field_name in _TRANSLATABLE_FINDING_FIELDS:
+            value = getattr(finding, field_name)
+            if value:
+                items.append((finding, field_name, value))
+    for control in result.passed_controls:
+        for field_name in _TRANSLATABLE_CONTROL_FIELDS:
+            value = getattr(control, field_name)
+            if value:
+                items.append((control, field_name, value))
+    return items
+
+
+def _build_translation_prompt(items: list[tuple[Finding | PassedControl, str, str]], language: str) -> str:
+    language_name = _TRANSLATION_LANGUAGE_NAMES.get(language, language)
+    numbered = "\n".join(f"{i}. {text}" for i, (_obj, _field, text) in enumerate(items))
+    return (
+        f"Translate each of the following {len(items)} numbered strings from a security "
+        f"scan report into {language_name}. These are penetration-test finding "
+        "titles/descriptions/impacts/remediations. Preserve technical terms verbatim "
+        "(HTTP header names, CVE/CWE identifiers, URLs, code, file paths, protocol/cipher "
+        "names) — translate only the surrounding natural language. Keep each translation "
+        "as a single string with no added commentary.\n\n"
+        "Respond with ONLY a JSON array of exactly "
+        f"{len(items)} strings, in the same order, no markdown code fences, no keys, no "
+        "explanation — just the raw JSON array.\n\n"
+        f"{numbered}"
+    )
+
+
+def _parse_translation_response(text: str, expected_count: int) -> list[str] | None:
+    stripped = text.strip()
+    fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", stripped, re.DOTALL)
+    if fenced:
+        stripped = fenced.group(1)
+    try:
+        parsed = json.loads(stripped)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, list) or len(parsed) != expected_count:
+        return None
+    if not all(isinstance(item, str) for item in parsed):
+        return None
+    return parsed
+
+
+def _apply_translations(
+    items: list[tuple[Finding | PassedControl, str, str]], translated: list[str]
+) -> None:
+    for (obj, field_name, _original), new_text in zip(items, translated):
+        setattr(obj, field_name, new_text)
+
+
+async def translate_findings(
+    result: ScanResult, language: str = DEFAULT_LANGUAGE
+) -> tuple[bool, str | None]:
+    """Translate every finding's title/description/impact/remediation and every passed
+    control's label/detail into `language`, in place — one batched LLM call using the
+    same provider/model fallback chain as `generate_executive_summary`.
+
+    `evidence`/`affected_endpoint`/`cvss_vector`/`cwe` are never touched: they're raw
+    technical data, not prose. A no-op for the default language. On failure (no provider
+    configured, every attempt errors, or the model doesn't return a parseable same-length
+    JSON array), the original English text is left untouched — a scan never fails because
+    translation is unavailable.
+
+    Returns (True, provider_label) on success, (False, reason) otherwise.
+    """
+    if language == DEFAULT_LANGUAGE:
+        return False, "translation not needed for the default language"
+
+    items = _collect_translatable_items(result)
+    if not items:
+        return False, "nothing to translate"
+
+    attempts = _build_attempts()
+    if not attempts:
+        return False, "no AI provider configured (set OPENROUTER_API_KEY — see README)"
+
+    prompt = _build_translation_prompt(items, language)
+    last_error = "no attempts made"
+
+    for provider_label, api_key, base_url, model in attempts:
+        client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=_TIMEOUT_SECONDS)
+        try:
+            response = await client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=_TRANSLATION_MAX_TOKENS,
+            )
+            text = response.choices[0].message.content
+            translated = _parse_translation_response(text, len(items)) if text else None
+            if translated is None:
+                last_error = (
+                    f"{provider_label} ({model}): unparseable or mismatched translation response"
+                )
+                continue
+            _apply_translations(items, translated)
+            return True, f"{provider_label} ({model})"
+        except APIError as exc:
+            last_error = f"{provider_label} ({model}): {exc}"
+            continue
+        except Exception as exc:  # defensive: an unexpected client error must not abort the scan
+            last_error = f"{provider_label} ({model}): {exc!r}"
+            continue
+        finally:
+            await client.close()
+
+    return False, last_error

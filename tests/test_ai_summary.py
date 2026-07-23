@@ -4,10 +4,11 @@ No real network/API calls are made: AsyncOpenAI is replaced with a fake
 client factory that plays back a scripted sequence of successes/failures.
 """
 
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from cyberlens.core import ai_summary
-from cyberlens.core.models import Finding, ScanResult, Severity
+from cyberlens.core.models import Finding, PassedControl, ScanResult, Severity
 
 _ENV_VARS = ("OPENROUTER_API_KEY", "OPENROUTER_API_KEY_1", "OPENROUTER_API_KEY_2", "VERCEL_AI_GATEWAY_API_KEY")
 
@@ -196,3 +197,129 @@ async def test_generate_executive_summary_passes_language_to_prompt(monkeypatch)
 
     assert summary == "Résumé en français."
     assert "Write the summary in French" in captured_prompts[0]
+
+
+def _findings_result() -> ScanResult:
+    return ScanResult(
+        target="https://example.invalid",
+        scan_date="2026-01-01",
+        findings=[
+            Finding(
+                id="f1",
+                title="Missing CSP",
+                severity=Severity.HIGH,
+                description="No Content-Security-Policy header is set.",
+                impact="Increases XSS exploitability.",
+                remediation="Add a CSP header.",
+                evidence="GET https://example.invalid — no CSP header.",
+                scanner="headers",
+            )
+        ],
+        passed_controls=[PassedControl(label="TLS protocol", detail="TLSv1.3.", scanner="tls")],
+    )
+
+
+async def test_translate_findings_noop_for_default_language(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY_1", "key1")
+    result = _findings_result()
+
+    translated, reason = await ai_summary.translate_findings(result, language="en")
+
+    assert translated is False
+    assert "default language" in reason
+
+
+async def test_translate_findings_no_provider_configured(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    result = _findings_result()
+
+    translated, reason = await ai_summary.translate_findings(result, language="fr")
+
+    assert translated is False
+    assert "no AI provider configured" in reason
+
+
+async def test_translate_findings_applies_translations_in_place(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY_1", "key1")
+    result = _findings_result()
+
+    # 4 finding fields (title, description, impact, remediation) + 2 control fields
+    # (label, detail) = 6 items, in the order _collect_translatable_items produces them.
+    fr_values = [
+        "CSP Manquant",
+        "Aucun en-tête Content-Security-Policy n'est défini.",
+        "Augmente le risque d'exploitation XSS.",
+        "Ajouter un en-tête CSP.",
+        "Protocole TLS",
+        "TLSv1.3.",
+    ]
+    with patch.object(
+        ai_summary, "AsyncOpenAI", side_effect=_client_factory([json.dumps(fr_values)])
+    ):
+        translated, provider = await ai_summary.translate_findings(result, language="fr")
+
+    assert translated is True
+    assert result.findings[0].title == "CSP Manquant"
+    assert result.findings[0].description == "Aucun en-tête Content-Security-Policy n'est défini."
+    assert result.findings[0].impact == "Augmente le risque d'exploitation XSS."
+    assert result.findings[0].remediation == "Ajouter un en-tête CSP."
+    assert result.passed_controls[0].label == "Protocole TLS"
+    assert result.passed_controls[0].detail == "TLSv1.3."
+    # Evidence must never be translated — it's raw technical data.
+    assert result.findings[0].evidence == "GET https://example.invalid — no CSP header."
+
+
+async def test_translate_findings_strips_markdown_code_fence(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY_1", "key1")
+    result = _findings_result()
+
+    fr_values = ["t", "d", "i", "r", "l", "de"]
+    fenced = f"```json\n{json.dumps(fr_values)}\n```"
+    with patch.object(ai_summary, "AsyncOpenAI", side_effect=_client_factory([fenced])):
+        translated, _ = await ai_summary.translate_findings(result, language="fr")
+
+    assert translated is True
+    assert result.findings[0].title == "t"
+
+
+async def test_translate_findings_falls_back_on_mismatched_length(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY_1", "key1")
+    result = _findings_result()
+    original_title = result.findings[0].title
+
+    behaviors = [json.dumps(["only one item"]), json.dumps(["t", "d", "i", "r", "l", "de"])]
+    with patch.object(ai_summary, "AsyncOpenAI", side_effect=_client_factory(behaviors)):
+        translated, provider = await ai_summary.translate_findings(result, language="fr")
+
+    assert translated is True
+    assert result.findings[0].title == "t"
+    assert original_title != "t"
+
+
+async def test_translate_findings_all_attempts_fail_leaves_text_untouched(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY_1", "key1")
+    result = _findings_result()
+    original_title = result.findings[0].title
+
+    behaviors = [RuntimeError("boom")] * 3
+    with patch.object(ai_summary, "AsyncOpenAI", side_effect=_client_factory(behaviors)):
+        translated, reason = await ai_summary.translate_findings(result, language="fr")
+
+    assert translated is False
+    assert result.findings[0].title == original_title
+
+
+async def test_translate_findings_nothing_to_translate(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY_1", "key1")
+    result = ScanResult(target="https://example.invalid", scan_date="2026-01-01")
+
+    translated, reason = await ai_summary.translate_findings(result, language="fr")
+
+    assert translated is False
+    assert reason == "nothing to translate"

@@ -47,12 +47,19 @@ send the target/finding titles to a third-party API.
 `--language en` (default) or `--language fr` translates the report's structure: cover
 page, section titles, methodology table, static executive summary, table headers, and
 the running page header/footer (see `core/i18n.py`). When the AI executive summary is
-enabled, it's also generated directly in the selected language.
+enabled (the default), it's also generated directly in the selected language, and every
+finding's title/description/impact/remediation and every passed control's label/detail
+are additionally translated in place via one batched LLM call
+(`core/ai_summary.py::translate_findings`) using the same OpenRouter/Vercel provider
+fallback chain as the executive summary. `evidence`/`affected_endpoint`/`cvss_vector`/
+`cwe` are deliberately left untouched — they're raw technical data (HTTP
+requests/responses, header names, URLs) that must stay verbatim, not prose to translate.
 
-**Scope boundary:** individual finding text (title, description, impact, remediation,
-evidence) is written by each scanner in English and is *not* translated — only the
-report's surrounding structure and the executive summary are. Fully localizing 15+
-scanners' worth of finding text is a much larger, separate effort; contributions welcome.
+**Falls back safely.** If no AI provider is configured, every attempt fails, or the model
+doesn't return a parseable response, finding text is left in its original English — the
+report still generates, just without translated findings for that run. Pass
+`--no-ai-summary` to skip both the executive summary and finding translation and always
+get the English finding text (with a translated report structure around it).
 
 ## Usage
 

@@ -32,12 +32,18 @@ async def _fake_generate_executive_summary(result, language="en"):
     return None, "AI summary disabled in tests"
 
 
+async def _fake_translate_findings(result, language="en"):
+    return False, "translation disabled in tests"
+
+
 @pytest.fixture(autouse=True)
 def _no_real_ai_summary_calls(monkeypatch):
-    # Every test here drives the real `scan` command, which would otherwise call
-    # the real generate_executive_summary() and hit live third-party APIs using
-    # whatever keys happen to be in the environment/.env — tests must never do that.
+    # Every test here drives the real `scan`/`scan-local` commands, which would otherwise
+    # call the real generate_executive_summary()/translate_findings() and hit live
+    # third-party APIs using whatever keys happen to be in the environment/.env — tests
+    # must never do that.
     monkeypatch.setattr(cli_module, "generate_executive_summary", _fake_generate_executive_summary)
+    monkeypatch.setattr(cli_module, "translate_findings", _fake_translate_findings)
 
 
 def test_scan_writes_json_report(tmp_path, monkeypatch):

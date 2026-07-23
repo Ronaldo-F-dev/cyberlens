@@ -11,7 +11,7 @@ from rich.console import Console
 from rich.table import Table
 
 from cyberlens import __version__
-from cyberlens.core.ai_summary import generate_executive_summary
+from cyberlens.core.ai_summary import generate_executive_summary, translate_findings
 from cyberlens.core.engine import ALL_SCANNERS, run_scan
 from cyberlens.core.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from cyberlens.core.models import ScanResult
@@ -236,6 +236,10 @@ async def _scan_local_and_summarize(
         else:
             result.errors.append(f"ai_summary: {provider_or_error}")
 
+        translated, translate_error = await translate_findings(result, language=language)
+        if not translated and translate_error != "translation not needed for the default language":
+            result.errors.append(f"translation: {translate_error}")
+
     return result
 
 
@@ -256,6 +260,10 @@ async def _scan_and_summarize(
             result.ai_summary_provider = provider_or_error
         else:
             result.errors.append(f"ai_summary: {provider_or_error}")
+
+        translated, translate_error = await translate_findings(result, language=language)
+        if not translated and translate_error != "translation not needed for the default language":
+            result.errors.append(f"translation: {translate_error}")
 
     return result
 
