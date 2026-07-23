@@ -8,7 +8,7 @@ from typing import Literal
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from cyberlens.core.models import ScanResult
+from cyberlens.core.models import ScanResult, Severity
 
 ReportFormat = Literal["pdf", "html", "json"]
 
@@ -23,7 +23,7 @@ def render_html(result: ScanResult) -> str:
     )
     template = env.get_template("report.html.j2")
     css = (_STATIC_DIR / "report.css").read_text(encoding="utf-8")
-    return template.render(result=result, css=css)
+    return template.render(result=result, css=css, severity_enum=Severity)
 
 
 def generate_report(result: ScanResult, output_path: Path, fmt: ReportFormat) -> Path:

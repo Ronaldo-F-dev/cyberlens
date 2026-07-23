@@ -1,127 +1,261 @@
 @page {
     size: A4;
-    margin: 2cm 1.8cm;
+    margin: 2.4cm 1.9cm 2.2cm 1.9cm;
+
+    @top-right {
+        content: "CyberLens \2014 Confidential";
+        font-family: "DejaVu Sans", Arial, sans-serif;
+        font-size: 7.5pt;
+        color: #a8adb4;
+        letter-spacing: 0.3px;
+    }
+
+    @bottom-center {
+        content: counter(page) " / " counter(pages);
+        font-family: "DejaVu Sans", Arial, sans-serif;
+        font-size: 8pt;
+        color: #9a9fa6;
+    }
+}
+
+@page :first {
+    margin: 0;
+
+    @top-right { content: none; }
+    @bottom-center { content: none; }
+}
+
+* {
+    box-sizing: border-box;
 }
 
 body {
     font-family: "DejaVu Sans", Arial, sans-serif;
-    color: #1a1a1a;
-    font-size: 10.5pt;
-    line-height: 1.45;
+    color: #23262b;
+    font-size: 10.3pt;
+    line-height: 1.55;
 }
 
-h1, h2, h3 {
+h1, h2, h3, h4 {
     font-family: "DejaVu Sans", Arial, sans-serif;
     margin: 0 0 0.3em 0;
+    color: #14161a;
 }
 
-.cover-bar {
-    height: 6px;
-    background: #c0392b;
-    margin-bottom: 1.2em;
+strong {
+    color: #14161a;
+}
+
+/* ---------- Cover page ---------- */
+
+.cover-page {
+    height: 29.7cm;
+    width: 21cm;
+    background: #14161a;
+    color: #f4f5f7;
+    position: relative;
+    page-break-after: always;
+    padding: 3.4cm 2.4cm;
+}
+
+.cover-accent-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 10px;
+    background: linear-gradient(90deg, #c0392b 0%, #e2543f 100%);
+}
+
+.cover-wordmark {
+    font-size: 15pt;
+    font-weight: bold;
+    letter-spacing: 6px;
+    color: #ff6b52;
+    margin-bottom: 0.3em;
+}
+
+.cover-wordmark span {
+    color: #f4f5f7;
+}
+
+.cover-tagline {
+    color: #868b94;
+    font-size: 9pt;
+    letter-spacing: 0.4px;
+    margin-bottom: 2.6cm;
 }
 
 .cover-title {
-    font-size: 26pt;
+    font-size: 34pt;
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    line-height: 1.15;
+    margin-bottom: 0.3em;
+}
+
+.cover-subtitle {
+    color: #b6bac2;
+    font-size: 13pt;
+    margin-bottom: 2.2cm;
+    word-break: break-all;
+}
+
+.cover-meta {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 1.6cm;
+    font-size: 10pt;
+}
+
+.cover-meta td {
+    padding: 7px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    vertical-align: top;
+}
+
+.cover-meta td.label {
+    color: #868b94;
+    width: 34%;
+    text-transform: uppercase;
+    font-size: 8pt;
+    letter-spacing: 0.6px;
+    padding-top: 10px;
+}
+
+.cover-meta td.value {
+    font-weight: bold;
+    color: #f4f5f7;
+}
+
+.cover-severity-grid {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 8px 0;
+    table-layout: fixed;
+    margin-bottom: 1.2cm;
+}
+
+.cover-severity-grid td {
+    text-align: center;
+    padding: 14px 4px;
+    border-radius: 6px;
+    color: #fff;
+}
+
+.cover-severity-grid .sev-label {
+    font-size: 7.5pt;
+    letter-spacing: 1px;
+    display: block;
+    opacity: 0.9;
+}
+
+.cover-severity-grid .sev-count {
+    font-size: 22pt;
+    font-weight: bold;
+    display: block;
+}
+
+.cover-footer {
+    position: absolute;
+    bottom: 2cm;
+    left: 2.4cm;
+    right: 2.4cm;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.5pt;
+    color: #868b94;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    padding-top: 10px;
+}
+
+.cover-footer .confidential {
+    color: #ff6b52;
     font-weight: bold;
     letter-spacing: 0.5px;
 }
 
-.cover-subtitle {
-    color: #555;
-    font-size: 12pt;
-    margin-bottom: 1.2em;
+/* ---------- Content sections ---------- */
+
+section {
+    margin-bottom: 1.7em;
+}
+
+section:first-of-type {
+    margin-top: 0;
+}
+
+section h2 {
+    font-size: 13.5pt;
+    letter-spacing: 0.2px;
+    padding: 0 0 6px 0;
+    margin-bottom: 0.9em;
+    border-bottom: 2.5px solid #c0392b;
+}
+
+.ai-disclosure {
+    font-size: 8.3pt;
+    font-style: italic;
+    color: #868b94;
+    margin-top: -0.3em;
 }
 
 table.info-table {
     width: 100%;
     border-collapse: collapse;
     margin-bottom: 1.4em;
+    font-size: 9.8pt;
 }
 
 table.info-table td {
-    border: 1px solid #ddd;
-    padding: 6px 10px;
+    border-bottom: 1px solid #e6e7ea;
+    padding: 7px 4px;
     vertical-align: top;
 }
 
 table.info-table td.label {
     font-weight: bold;
-    background: #f7f7f7;
-    width: 28%;
-}
-
-.severity-strip {
-    width: 100%;
-    border-collapse: collapse;
-    margin-bottom: 1.6em;
-    table-layout: fixed;
-}
-
-.severity-strip td {
-    text-align: center;
-    color: #fff;
-    padding: 10px 4px;
-    font-weight: bold;
-}
-
-.severity-strip .sev-label {
-    font-size: 8.5pt;
-    letter-spacing: 0.5px;
-    display: block;
-}
-
-.severity-strip .sev-count {
-    font-size: 18pt;
-    display: block;
-}
-
-.severity-critical { background: #c0392b; }
-.severity-high { background: #e67e22; }
-.severity-medium { background: #d4ac0d; }
-.severity-low { background: #2980b9; }
-.severity-info { background: #7f8c8d; }
-
-section {
-    margin-bottom: 1.6em;
-}
-
-section h2 {
-    font-size: 14pt;
-    border-bottom: 2px solid #c0392b;
-    padding-bottom: 4px;
-    margin-bottom: 0.8em;
-}
-
-.ai-disclosure {
-    font-size: 8.5pt;
-    font-style: italic;
-    color: #777;
+    color: #565b64;
+    width: 30%;
 }
 
 table.methodology {
     width: 100%;
     border-collapse: collapse;
+    font-size: 9.4pt;
 }
 
 table.methodology th, table.methodology td {
-    border: 1px solid #ddd;
-    padding: 6px 10px;
+    padding: 7px 10px;
     text-align: left;
-    font-size: 9.5pt;
 }
 
 table.methodology th {
-    background: #1a1a1a;
+    background: #14161a;
     color: #fff;
+    font-size: 8.3pt;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
 }
 
+table.methodology tr:nth-child(even) td {
+    background: #f7f7f8;
+}
+
+table.methodology td {
+    border-bottom: 1px solid #ececee;
+}
+
+/* ---------- Findings ---------- */
+
 .finding-card {
-    border: 1px solid #ccc;
-    border-radius: 4px;
+    border: 1px solid #e6e7ea;
+    border-left: 5px solid #c0392b;
+    border-radius: 3px;
     margin-bottom: 1em;
-    padding: 10px 14px;
+    padding: 12px 16px;
     page-break-inside: avoid;
+    background: #fdfdfd;
 }
 
 .finding-header {
@@ -134,35 +268,42 @@ table.methodology th {
 .finding-title {
     font-size: 11.5pt;
     font-weight: bold;
+    color: #14161a;
 }
 
 .severity-badge {
     display: inline-block;
     color: #fff;
-    font-size: 8.5pt;
+    font-size: 8pt;
     font-weight: bold;
-    padding: 2px 10px;
-    border-radius: 3px;
-    letter-spacing: 0.5px;
+    padding: 3px 11px;
+    border-radius: 10px;
+    letter-spacing: 0.6px;
 }
 
 .meta-line {
-    font-size: 9pt;
-    color: #555;
-    margin-bottom: 8px;
+    font-size: 8.8pt;
+    color: #6b7078;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #ececee;
 }
 
 .meta-line span.meta-label {
     font-weight: bold;
-    color: #1a1a1a;
+    color: #14161a;
 }
 
 .finding-card h4 {
-    font-size: 9.5pt;
+    font-size: 8.6pt;
     text-transform: uppercase;
-    letter-spacing: 0.4px;
-    color: #444;
-    margin: 8px 0 2px 0;
+    letter-spacing: 0.5px;
+    color: #8a8f97;
+    margin: 10px 0 3px 0;
+}
+
+.finding-card h4:first-of-type {
+    margin-top: 2px;
 }
 
 .finding-card p, .finding-card .evidence {
@@ -171,74 +312,99 @@ table.methodology th {
 
 .evidence {
     font-family: "DejaVu Sans Mono", monospace;
-    background: #f5f5f5;
-    border: 1px solid #e0e0e0;
-    padding: 6px 8px;
-    font-size: 9pt;
+    background: #f4f5f6;
+    border: 1px solid #e6e7ea;
+    border-radius: 3px;
+    padding: 7px 9px;
+    font-size: 8.8pt;
     white-space: pre-wrap;
     word-break: break-word;
+    color: #383c42;
 }
 
 .evidence-screenshot {
     width: 100%;
     height: auto;
-    border: 1px solid #ccc;
+    border: 1px solid #e6e7ea;
     border-radius: 4px;
     margin: 4px 0 8px 0;
     display: block;
 }
 
+/* ---------- Passed controls ---------- */
+
 table.passed-controls {
     width: 100%;
     border-collapse: collapse;
+    font-size: 9.3pt;
+}
+
+table.passed-controls tr {
+    page-break-inside: avoid;
 }
 
 table.passed-controls td {
-    border: 1px solid #ddd;
-    padding: 6px 10px;
-    font-size: 9.5pt;
+    border-bottom: 1px solid #ececee;
+    padding: 7px 8px;
+    vertical-align: top;
 }
 
 td.ok-badge {
-    background: #27ae60;
+    background: #1f8a53;
     color: #fff;
     font-weight: bold;
+    font-size: 7.8pt;
     text-align: center;
-    width: 10%;
+    width: 9%;
+    border-radius: 9px;
+    letter-spacing: 0.5px;
 }
+
+/* ---------- Recommendations ---------- */
 
 table.recommendations {
     width: 100%;
     border-collapse: collapse;
+    font-size: 9.3pt;
 }
 
 table.recommendations th, table.recommendations td {
-    border: 1px solid #ddd;
-    padding: 6px 10px;
-    font-size: 9.5pt;
+    padding: 7px 10px;
     text-align: left;
+    border-bottom: 1px solid #ececee;
 }
 
 table.recommendations th {
-    background: #1a1a1a;
+    background: #14161a;
     color: #fff;
+    font-size: 8.3pt;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+table.recommendations tr:nth-child(even) td {
+    background: #f7f7f8;
 }
 
 .priority-urgent { color: #c0392b; font-weight: bold; }
-.priority-high { color: #e67e22; font-weight: bold; }
-.priority-medium { color: #d4ac0d; font-weight: bold; }
-.priority-low { color: #2980b9; }
+.priority-high { color: #d1631f; font-weight: bold; }
+.priority-medium { color: #ad8b0a; font-weight: bold; }
+.priority-low { color: #2471a3; }
+
+/* ---------- Closing ---------- */
 
 footer.report-footer {
-    border: 1px solid #ddd;
-    padding: 8px 12px;
-    font-size: 9pt;
+    border-top: 1px solid #e6e7ea;
+    padding-top: 10px;
+    font-size: 8.8pt;
+    color: #6b7078;
     display: flex;
     justify-content: space-between;
-    margin-top: 1.5em;
+    margin-top: 1.6em;
 }
 
 .confidential {
     color: #c0392b;
     font-weight: bold;
+    letter-spacing: 0.4px;
 }

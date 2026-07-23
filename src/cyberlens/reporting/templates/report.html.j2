@@ -7,44 +7,50 @@
 </head>
 <body>
 
-<div class="cover-bar"></div>
-<div class="cover-title">PENTEST REPORT</div>
-<div class="cover-subtitle">Security Audit — {{ result.target }}</div>
+<div class="cover-page">
+    <div class="cover-accent-bar"></div>
+    <div class="cover-wordmark">CYBER<span>LENS</span></div>
+    <div class="cover-tagline">Application Security &amp; Attack Surface Scanner</div>
+    <div class="cover-title">Pentest Report</div>
+    <div class="cover-subtitle">Security Audit — {{ result.target }}</div>
 
-<table class="info-table">
-    <tr><td class="label">Target</td><td>{{ result.target }}</td></tr>
-    <tr><td class="label">IP</td><td>{{ result.ip or "N/A" }}</td></tr>
-    <tr><td class="label">Test date</td><td>{{ result.scan_date }}</td></tr>
-    {% for key, value in result.tech_fingerprint.items() %}
-    <tr><td class="label">{{ key.replace('_', ' ')|title }}</td><td>{{ value }}</td></tr>
-    {% endfor %}
-    <tr><td class="label">Max severity</td><td>{{ result.max_severity.value }}</td></tr>
-</table>
+    <table class="cover-meta">
+        <tr><td class="label">Target</td><td class="value">{{ result.target }}</td></tr>
+        <tr><td class="label">IP Address</td><td class="value">{{ result.ip or "N/A" }}</td></tr>
+        <tr><td class="label">Test Date</td><td class="value">{{ result.scan_date }}</td></tr>
+        <tr><td class="label">Max Severity</td><td class="value">{{ result.max_severity.value }}</td></tr>
+    </table>
 
-<table class="severity-strip">
-    <tr>
-        <td class="severity-critical">
-            <span class="sev-label">CRITICAL</span>
-            <span class="sev-count">{{ result.severity_counts.CRITICAL }}</span>
-        </td>
-        <td class="severity-high">
-            <span class="sev-label">HIGH</span>
-            <span class="sev-count">{{ result.severity_counts.HIGH }}</span>
-        </td>
-        <td class="severity-medium">
-            <span class="sev-label">MEDIUM</span>
-            <span class="sev-count">{{ result.severity_counts.MEDIUM }}</span>
-        </td>
-        <td class="severity-low">
-            <span class="sev-label">LOW</span>
-            <span class="sev-count">{{ result.severity_counts.LOW }}</span>
-        </td>
-        <td class="severity-info">
-            <span class="sev-label">INFO</span>
-            <span class="sev-count">{{ result.severity_counts.INFO }}</span>
-        </td>
-    </tr>
-</table>
+    <table class="cover-severity-grid">
+        <tr>
+            <td style="background:{{ severity_enum.CRITICAL.color }}">
+                <span class="sev-label">CRITICAL</span>
+                <span class="sev-count">{{ result.severity_counts.CRITICAL }}</span>
+            </td>
+            <td style="background:{{ severity_enum.HIGH.color }}">
+                <span class="sev-label">HIGH</span>
+                <span class="sev-count">{{ result.severity_counts.HIGH }}</span>
+            </td>
+            <td style="background:{{ severity_enum.MEDIUM.color }}">
+                <span class="sev-label">MEDIUM</span>
+                <span class="sev-count">{{ result.severity_counts.MEDIUM }}</span>
+            </td>
+            <td style="background:{{ severity_enum.LOW.color }}">
+                <span class="sev-label">LOW</span>
+                <span class="sev-count">{{ result.severity_counts.LOW }}</span>
+            </td>
+            <td style="background:{{ severity_enum.INFO.color }}">
+                <span class="sev-label">INFO</span>
+                <span class="sev-count">{{ result.severity_counts.INFO }}</span>
+            </td>
+        </tr>
+    </table>
+
+    <div class="cover-footer">
+        <span>Generated {{ result.scan_date }} by CyberLens</span>
+        <span class="confidential">CONFIDENTIAL</span>
+    </div>
+</div>
 
 <section>
     <h2>1. Executive Summary</h2>
@@ -93,7 +99,7 @@
     <h2>3. Technical Information</h2>
     <table class="info-table">
         <tr><td class="label">Target IP</td><td>{{ result.ip or "N/A" }}</td></tr>
-        {% for key, value in result.tech_fingerprint.items() %}
+        {% for key, value in result.tech_fingerprint.items() if key != "ip" %}
         <tr><td class="label">{{ key.replace('_', ' ')|title }}</td><td>{{ value }}</td></tr>
         {% endfor %}
     </table>
@@ -165,12 +171,12 @@
 
 <section>
     <h2>6. Prioritized Recommendations</h2>
-    {% if not result.findings %}
+    {% if not result.actionable_findings_sorted %}
     <p>No remediation actions required.</p>
     {% else %}
     <table class="recommendations">
         <tr><th>Priority</th><th>Action</th><th>Related finding</th></tr>
-        {% for finding in result.findings_sorted %}
+        {% for finding in result.actionable_findings_sorted %}
         <tr>
             <td class="priority-{{ finding.severity.value|lower if finding.severity.value != 'CRITICAL' else 'urgent' }}">
                 {{ "URGENT" if finding.severity.value == "CRITICAL" else finding.severity.value }}

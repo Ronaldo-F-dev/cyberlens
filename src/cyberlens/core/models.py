@@ -108,3 +108,10 @@ class ScanResult(BaseModel):
     @property
     def findings_sorted(self) -> list[Finding]:
         return sorted(self.findings, key=lambda f: f.severity.sort_key)
+
+    @property
+    def actionable_findings_sorted(self) -> list[Finding]:
+        """findings_sorted excluding INFO severity — informational facts (e.g. a
+        discovered site map) aren't remediation actions and don't belong in a
+        prioritized recommendations list."""
+        return [f for f in self.findings_sorted if f.severity != Severity.INFO]
