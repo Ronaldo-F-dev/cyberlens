@@ -18,8 +18,9 @@ class ScanContext:
     build on paths that the discovery scanner already found, instead of every
     scanner probing the target independently. `discovered_pages`/
     `discovered_forms` are populated by the `crawler` scanner and consumed by
-    `xss` (only GET-based pages/forms — see xss.py for why POST forms aren't
-    actively submitted).
+    `xss`/`sqli`. `active_forms` gates whether POST forms may actually be
+    submitted (only `sqli` does this today — see its module docstring for
+    why `xss`/`csrf` don't submit POST forms even when this is enabled).
     """
 
     target: str
@@ -28,6 +29,7 @@ class ScanContext:
     tech_fingerprint: dict[str, str] = field(default_factory=dict)
     discovered_pages: set[str] = field(default_factory=set)
     discovered_forms: list[DiscoveredForm] = field(default_factory=list)
+    active_forms: bool = False
 
 
 @dataclass

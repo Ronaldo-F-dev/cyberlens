@@ -45,7 +45,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
 _STAGES: tuple[tuple[str, ...], ...] = (
     ("recon", "headers", "tls", "storage", "clickjacking"),
     ("discovery", "crawler"),
-    ("jwt", "secrets", "websocket", "xss"),
+    ("jwt", "secrets", "websocket", "xss", "sqli", "csrf"),
 )
 
 
@@ -53,11 +53,15 @@ async def run_scan(
     target: str,
     modules: list[str] | None = None,
     timeout: float = 10.0,
+    active_forms: bool = False,
 ) -> ScanResult:
     """Run the selected scanner modules against `target` and return a ScanResult.
 
     `modules` defaults to all registered scanners. Unknown module names raise
     ValueError so CLI typos surface immediately instead of silently no-op'ing.
+    `active_forms` opts into actively submitting discovered POST forms (used
+    by `sqli`) — real HTTP POST requests are sent, which can trigger real
+    side effects on the target, so it defaults to off.
     """
     selected = modules or list(ALL_SCANNERS.keys())
     unknown = set(selected) - set(ALL_SCANNERS.keys())
@@ -66,7 +70,7 @@ async def run_scan(
 
     client = build_client(timeout=timeout)
     try:
-        ctx = ScanContext(target=target, client=client)
+        ctx = ScanContext(target=target, client=client, active_forms=active_forms)
         result = ScanResult(target=target, scan_date=datetime.date.today().isoformat())
 
         replacement_client = await _preflight(ctx, result, timeout)

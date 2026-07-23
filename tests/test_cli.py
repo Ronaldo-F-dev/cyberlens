@@ -23,7 +23,7 @@ def _fake_scan_result() -> ScanResult:
     )
 
 
-async def _fake_run_scan(target, modules=None, timeout=10.0):
+async def _fake_run_scan(target, modules=None, timeout=10.0, active_forms=False):
     return _fake_scan_result()
 
 
@@ -57,6 +57,42 @@ def test_scan_requires_authorization_confirmation(monkeypatch):
 
     assert result.exit_code == 1
     assert "Aborting" in result.output
+
+
+def test_active_forms_requires_extra_confirmation(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--active-forms"],
+        input="n\n",
+    )
+
+    assert result.exit_code == 1
+    assert "Aborting: active form testing not confirmed" in result.output
+
+
+def test_active_forms_confirmed_flags_proceed(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--active-forms",
+            "--confirm-active-forms",
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert output_path.exists()
 
 
 def test_scan_rejects_unknown_module(monkeypatch):
