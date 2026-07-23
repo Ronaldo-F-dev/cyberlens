@@ -193,23 +193,35 @@ async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, pas
         result.errors.append(f"auth: {detail}")
         return
 
-    # Not added to result.findings/passed_controls itself — it would just
-    # duplicate the "Site Map Discovered" finding from the unauthenticated
-    # pass above. Only the resulting ctx.discovered_pages/forms/endpoints
-    # (updated as a side effect) matter here.
+    # The authenticated view supersedes the unauthenticated one entirely —
+    # a page that showed a login gate before now shows its real content, so
+    # clear discovered_pages/forms before re-crawling rather than appending
+    # to them. Without this, a stale unauthenticated-pass entry (e.g. a
+    # login form's fields, wrongly still attributed to a page that no
+    # longer shows them once logged in) would sit in the final report right
+    # alongside the corrected one — confusing at best. discovered_endpoints
+    # is deliberately left alone: discovery.py (sensitive paths, robots.txt)
+    # also contributes to it, in the same stage as crawler, and clearing it
+    # here would silently drop those.
+    ctx.discovered_pages.clear()
+    ctx.discovered_forms.clear()
+    result.findings = [f for f in result.findings if f.id != "crawler-site-map"]
+
     try:
-        await CrawlerScanner().run(ctx)
+        crawl_output = await CrawlerScanner().run(ctx)
+        for finding in crawl_output.findings:
+            finding.scanner = "crawler"
+        result.findings.extend(crawl_output.findings)
     except Exception as exc:
         result.errors.append(f"auth: re-crawl after login raised {exc!r}")
 
     ctx.tech_fingerprint["authenticated"] = "true"
-    new_pages = len(ctx.discovered_pages) - pages_before
-    new_forms = len(ctx.discovered_forms) - forms_before
     result.passed_controls.append(
         PassedControl(
             label="Authenticated session established",
-            detail=f"{detail}. Re-crawling while authenticated found {new_pages} "
-            f"additional page(s) and {new_forms} additional form(s).",
+            detail=f"{detail}. Re-crawled authenticated: {len(ctx.discovered_pages)} page(s), "
+            f"{len(ctx.discovered_forms)} form(s) found (vs. {pages_before} page(s), "
+            f"{forms_before} form(s) before logging in).",
             scanner="auth",
         )
     )

@@ -1,9 +1,12 @@
+import httpx
 import pytest
 import respx
 from httpx import Response
 
 import cyberlens.core.engine as engine_module
 from cyberlens.core.engine import run_scan
+from cyberlens.core.models import DiscoveredForm, Finding, ScanResult, Severity
+from cyberlens.scanners.base import ScanContext
 
 
 class _FakeChromium:
@@ -126,3 +129,50 @@ async def test_run_scan_skips_auth_when_no_credentials():
     result = await run_scan("https://target.test/", modules=["headers"], timeout=5)
 
     assert "authenticated" not in result.tech_fingerprint
+
+
+async def test_authenticate_clears_stale_pages_and_forms_before_recrawl(monkeypatch):
+    """Regression test: a page that shows a login gate to anonymous visitors
+    (and so gets its login form's fields wrongly recorded against it during
+    the unauthenticated pass) must not still show those stale fields in the
+    final report once the authenticated re-crawl finds its real content."""
+    monkeypatch.setattr("cyberlens.scanners.crawler.async_playwright", _fake_async_playwright)
+
+    with respx.mock:
+        respx.get("https://target.test/").mock(
+            return_value=Response(
+                200, text="<html><body>no forms here</body></html>", headers={"content-type": "text/html"}
+            )
+        )
+
+        async with httpx.AsyncClient() as client:
+            ctx = ScanContext(target="https://target.test/", client=client)
+            ctx.discovered_pages.add("https://target.test/gated-page")
+            ctx.discovered_forms.append(
+                DiscoveredForm(
+                    page_url="https://target.test/gated-page",
+                    action="https://target.test/gated-page",
+                    method="get",
+                    fields=[],
+                )
+            )
+            result = ScanResult(target="https://target.test/", scan_date="2026-01-01")
+            result.findings.append(
+                Finding(
+                    id="crawler-site-map",
+                    title="Site Map Discovered",
+                    severity=Severity.INFO,
+                    description="stale unauthenticated-pass description",
+                )
+            )
+
+            async def fake_attempt_login(ctx, username, password):
+                return True, "logged in as tester"
+
+            monkeypatch.setattr(engine_module, "attempt_login", fake_attempt_login)
+
+            await engine_module._authenticate(ctx, result, "tester", "pw")
+
+    assert "https://target.test/gated-page" not in ctx.discovered_pages
+    assert not any(f.page_url == "https://target.test/gated-page" for f in ctx.discovered_forms)
+    assert sum(1 for f in result.findings if f.id == "crawler-site-map") == 1
