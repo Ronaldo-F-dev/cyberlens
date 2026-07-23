@@ -189,11 +189,15 @@ def _extract_links_and_forms(
     for form_tag in soup.find_all("form"):
         method = (form_tag.get("method") or "get").strip().lower()
         action = urljoin(page_url, form_tag.get("action") or page_url)
-        fields = [
-            FormField(name=field_tag["name"], type=field_tag.get("type", "text"))
-            for field_tag in form_tag.find_all(["input", "textarea", "select"])
-            if field_tag.get("name")
-        ]
+        fields = []
+        for field_tag in form_tag.find_all(["input", "textarea", "select"]):
+            identifier = _field_identifier(field_tag)
+            if identifier is None:
+                continue
+            name, selector = identifier
+            fields.append(
+                FormField(name=name, type=field_tag.get("type", "text"), selector=selector)
+            )
         if not fields:
             continue
         forms.append(DiscoveredForm(page_url=page_url, action=action, method=method, fields=fields))

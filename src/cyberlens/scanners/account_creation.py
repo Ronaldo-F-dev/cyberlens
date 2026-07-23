@@ -74,8 +74,14 @@ class AccountCreationScanner(BaseScanner):
     async def run(self, ctx: ScanContext) -> ScannerOutput:
         output = ScannerOutput()
 
+        # Not filtered by form.method: a static "get"/"post" HTML attribute is
+        # frequently absent or simply wrong for JS-driven forms (a framework's
+        # @submit.prevent handler decides the real HTTP method, not the <form>
+        # tag) — and since this scanner drives the page by clicking the actual
+        # submit control rather than building an HTTP request itself, the
+        # static method never mattered to begin with.
         candidate = next(
-            (f for f in ctx.discovered_forms if f.method == "post" and _looks_like_registration_form(f)),
+            (f for f in ctx.discovered_forms if _looks_like_registration_form(f)),
             None,
         )
 

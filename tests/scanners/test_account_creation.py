@@ -71,15 +71,36 @@ async def test_inferred_form_still_recognized_as_candidate(http_client):
     )
 
 
-async def test_get_only_form_ignored(http_client):
-    get_form = DiscoveredForm(
+async def test_form_with_no_explicit_method_still_recognized_as_candidate(http_client):
+    """A JS-driven registration form very often has no `method` attribute at
+    all (the framework's submit handler decides the real HTTP method, not
+    the <form> tag) — the registration heuristic must not depend on it."""
+    form = DiscoveredForm(
         page_url="https://target.test/register",
         action="https://target.test/register",
+        method="get",  # BeautifulSoup's default when the attribute is absent
+        fields=[FormField(name="email", type="email"), FormField(name="password", type="password")],
+    )
+    ctx = make_ctx("https://target.test/", http_client)
+    ctx.discovered_forms.append(form)
+
+    output = await AccountCreationScanner().run(ctx)
+
+    assert any(
+        c.label == "Registration form found; account creation not tested"
+        for c in output.passed_controls
+    )
+
+
+async def test_plain_login_form_ignored_regardless_of_method(http_client):
+    login_form = DiscoveredForm(
+        page_url="https://target.test/login",
+        action="https://target.test/login",
         method="get",
         fields=[FormField(name="email", type="email"), FormField(name="password", type="password")],
     )
     ctx = make_ctx("https://target.test/", http_client)
-    ctx.discovered_forms.append(get_form)
+    ctx.discovered_forms.append(login_form)
 
     output = await AccountCreationScanner().run(ctx)
 

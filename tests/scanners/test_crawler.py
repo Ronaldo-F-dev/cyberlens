@@ -65,6 +65,30 @@ def test_extract_forms_ignores_fields_without_a_name():
     assert forms == []
 
 
+def test_extract_form_tag_with_nameless_placeholder_only_inputs():
+    """Real-world regression: a Vue app's login <form> with v-model-bound
+    inputs that have NO name attribute at all, only a placeholder — matches
+    229langues.bj's actual rendered markup. Requiring `name` here (as the
+    <form>-tag path originally did) silently treated the entire form as
+    empty and skipped it."""
+    html = """
+    <html><body>
+        <form class="space-y-6">
+            <input type="email" required placeholder="votre@email.com">
+            <input type="password" required placeholder="********">
+            <button type="submit">Se connecter</button>
+        </form>
+    </body></html>
+    """
+    _, forms = _extract_links_and_forms(html, "https://target.test/login", "target.test")
+
+    assert len(forms) == 1
+    assert forms[0].inferred is False
+    fields_by_name = {f.name: f for f in forms[0].fields}
+    assert fields_by_name["votre@email.com"].selector == '[placeholder="votre@email.com"]'
+    assert fields_by_name["********"].type == "password"
+
+
 def test_extract_infers_form_from_loose_password_input_without_form_tag():
     """Common in JS SPAs: a login UI with no <form> element at all — the
     button's onClick handler fires a fetch()/XHR call instead of a native
