@@ -122,6 +122,11 @@
         <div class="evidence">{{ finding.evidence }}</div>
         {% endif %}
 
+        {% if finding.screenshot_base64 %}
+        <h4>Evidence (Screenshot)</h4>
+        <img class="evidence-screenshot" src="data:image/png;base64,{{ finding.screenshot_base64 }}" alt="Screenshot proof for {{ finding.title }}">
+        {% endif %}
+
         {% if finding.impact %}
         <h4>Impact</h4>
         <p>{{ finding.impact }}</p>

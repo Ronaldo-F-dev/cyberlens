@@ -36,6 +36,20 @@ def test_render_html_includes_findings_and_counts():
     assert "CyberLens" in html or "CONFIDENTIAL" in html
 
 
+def test_render_html_embeds_screenshot_as_data_uri():
+    result = _sample_result()
+    result.findings[0].screenshot_base64 = "ZmFrZS1wbmctYnl0ZXM="
+
+    html = render_html(result)
+
+    assert 'src="data:image/png;base64,ZmFrZS1wbmctYnl0ZXM="' in html
+
+
+def test_render_html_omits_screenshot_section_when_absent():
+    html = render_html(_sample_result())
+    assert "Evidence (Screenshot)" not in html
+
+
 def test_generate_report_json(tmp_path):
     path = generate_report(_sample_result(), tmp_path / "report.json", "json")
     data = json.loads(path.read_text())

@@ -173,6 +173,15 @@ table.methodology th {
     word-break: break-word;
 }
 
+.evidence-screenshot {
+    width: 100%;
+    height: auto;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    margin: 4px 0 8px 0;
+    display: block;
+}
+
 table.passed-controls {
     width: 100%;
     border-collapse: collapse;
