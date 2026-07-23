@@ -14,11 +14,13 @@ from cyberlens.core.models import Finding, ScanResult
 from cyberlens.scanners.base import BaseScanner, ScanContext
 from cyberlens.scanners.clickjacking import ClickjackingScanner
 from cyberlens.scanners.crawler import CrawlerScanner
+from cyberlens.scanners.csrf import CSRFScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
 from cyberlens.scanners.headers import HeadersScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
+from cyberlens.scanners.sqli import SQLiScanner
 from cyberlens.scanners.storage import StorageScanner
 from cyberlens.scanners.tls import TLSScanner
 from cyberlens.scanners.websocket import WebSocketScanner
@@ -36,6 +38,8 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "storage": StorageScanner,
     "clickjacking": ClickjackingScanner,
     "xss": XSSScanner,
+    "sqli": SQLiScanner,
+    "csrf": CSRFScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
