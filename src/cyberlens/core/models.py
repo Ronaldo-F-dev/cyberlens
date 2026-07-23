@@ -55,6 +55,18 @@ class PassedControl(BaseModel):
     scanner: str = ""
 
 
+class FormField(BaseModel):
+    name: str
+    type: str = "text"
+
+
+class DiscoveredForm(BaseModel):
+    page_url: str
+    action: str
+    method: str = "get"
+    fields: list[FormField] = Field(default_factory=list)
+
+
 class ScanResult(BaseModel):
     target: str
     ip: str | None = None

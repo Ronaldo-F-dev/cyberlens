@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from cyberlens.core.models import Finding, PassedControl
+from cyberlens.core.models import DiscoveredForm, Finding, PassedControl
 
 
 @dataclass
@@ -16,13 +16,18 @@ class ScanContext:
 
     `discovered_endpoints` lets later scanners (jwt_auth, secrets, websocket)
     build on paths that the discovery scanner already found, instead of every
-    scanner probing the target independently.
+    scanner probing the target independently. `discovered_pages`/
+    `discovered_forms` are populated by the `crawler` scanner and consumed by
+    `xss` (only GET-based pages/forms — see xss.py for why POST forms aren't
+    actively submitted).
     """
 
     target: str
     client: httpx.AsyncClient
     discovered_endpoints: set[str] = field(default_factory=set)
     tech_fingerprint: dict[str, str] = field(default_factory=dict)
+    discovered_pages: set[str] = field(default_factory=set)
+    discovered_forms: list[DiscoveredForm] = field(default_factory=list)
 
 
 @dataclass
