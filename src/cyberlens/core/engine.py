@@ -17,6 +17,7 @@ from cyberlens.scanners.command_injection import CommandInjectionScanner
 from cyberlens.scanners.crawler import CrawlerScanner
 from cyberlens.scanners.csrf import CSRFScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
+from cyberlens.scanners.dns_hardening import DNSHardeningScanner
 from cyberlens.scanners.email_security import EmailSecurityScanner
 from cyberlens.scanners.headers import HeadersScanner
 from cyberlens.scanners.infra_exposure import InfraExposureScanner
@@ -58,6 +59,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "nosql_injection": NoSQLInjectionScanner,
     "ldap_injection": LDAPInjectionScanner,
     "xxe": XXEScanner,
+    "dns_hardening": DNSHardeningScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
@@ -65,7 +67,17 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
 # `ctx.discovered_pages`, and `ctx.discovered_forms` before the scanners that
 # target those (jwt/secrets/websocket/xss) run.
 _STAGES: tuple[tuple[str, ...], ...] = (
-    ("recon", "headers", "tls", "storage", "clickjacking", "email_security", "waf", "infra_exposure"),
+    (
+        "recon",
+        "headers",
+        "tls",
+        "storage",
+        "clickjacking",
+        "email_security",
+        "waf",
+        "infra_exposure",
+        "dns_hardening",
+    ),
     ("discovery", "crawler"),
     (
         "jwt",
