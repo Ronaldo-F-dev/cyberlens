@@ -1,15 +1,15 @@
 """Browser-driven checks: localStorage/sessionStorage, JS-readable cookies, and
 mixed content — things only observable by actually rendering the page.
 
-Requires a Playwright Chromium install (`playwright install chromium`). If the
-browser isn't available, `run` raises and the engine records it as a
-non-fatal scan error rather than aborting the whole scan.
+Runs across every installed Playwright browser engine (Chromium/Firefox/
+WebKit) via core.browsers; if none are installed, `run` raises and the
+engine records it as a non-fatal scan error rather than aborting the whole
+scan.
 """
 
 from __future__ import annotations
 
-from playwright.async_api import async_playwright
-
+from cyberlens.core.browsers import merge_engine_outputs, run_across_engines
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.core.patterns import SECRET_PATTERNS, SENSITIVE_STORAGE_KEY_MARKERS, mask
@@ -22,66 +22,71 @@ class StorageScanner(BaseScanner):
     name = "storage"
 
     async def run(self, ctx: ScanContext) -> ScannerOutput:
+        async def check(engine_name: str, browser) -> ScannerOutput:
+            return await self._check_one_engine(ctx, browser)
+
+        per_engine = await run_across_engines(check)
+        return merge_engine_outputs(per_engine)
+
+    async def _check_one_engine(self, ctx: ScanContext, browser) -> ScannerOutput:
         output = ScannerOutput()
 
-        async with async_playwright() as pw:
-            browser = await pw.chromium.launch(headless=True)
-            try:
-                page_context = await browser.new_context(ignore_https_errors=True)
-                page = await page_context.new_page()
-                mixed_content_urls: list[str] = []
-                if ctx.target.startswith("https://"):
-                    page.on(
-                        "request",
-                        lambda req: mixed_content_urls.append(req.url)
-                        if req.url.startswith("http://")
-                        else None,
-                    )
-
-                await page.goto(ctx.target, timeout=_NAV_TIMEOUT_MS, wait_until="load")
-
-                local_storage = await page.evaluate(
-                    "() => Object.fromEntries(Object.entries(window.localStorage))"
+        page_context = await browser.new_context(ignore_https_errors=True)
+        try:
+            page = await page_context.new_page()
+            mixed_content_urls: list[str] = []
+            if ctx.target.startswith("https://"):
+                page.on(
+                    "request",
+                    lambda req: mixed_content_urls.append(req.url)
+                    if req.url.startswith("http://")
+                    else None,
                 )
-                session_storage = await page.evaluate(
-                    "() => Object.fromEntries(Object.entries(window.sessionStorage))"
+
+            await page.goto(ctx.target, timeout=_NAV_TIMEOUT_MS, wait_until="load")
+
+            local_storage = await page.evaluate(
+                "() => Object.fromEntries(Object.entries(window.localStorage))"
+            )
+            session_storage = await page.evaluate(
+                "() => Object.fromEntries(Object.entries(window.sessionStorage))"
+            )
+            js_visible_cookie = await page.evaluate("() => document.cookie")
+            browser_cookies = await page_context.cookies()
+
+            self._check_storage(ctx, "localStorage", local_storage, output)
+            self._check_storage(ctx, "sessionStorage", session_storage, output)
+            self._check_js_readable_auth_cookies(ctx, js_visible_cookie, browser_cookies, output)
+
+            if mixed_content_urls:
+                output.findings.append(
+                    Finding(
+                        id="storage-mixed-content",
+                        title="Mixed Content: Insecure Subresources on an HTTPS Page",
+                        severity=severity_from_score(6.1),
+                        cvss_vector="AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
+                        cvss_score=6.1,
+                        cwe="CWE-319",
+                        description="The page loads one or more subresources over plain "
+                        "HTTP while served over HTTPS.",
+                        evidence="; ".join(mixed_content_urls[:5]),
+                        impact="Insecure subresources can be intercepted or modified by a "
+                        "network attacker (e.g. to inject malicious JavaScript), undermining "
+                        "the page's HTTPS guarantees.",
+                        remediation="Serve all subresources over HTTPS, or remove them.",
+                        affected_endpoint=ctx.target,
+                    )
                 )
-                js_visible_cookie = await page.evaluate("() => document.cookie")
-                browser_cookies = await page_context.cookies()
-
-                self._check_storage(ctx, "localStorage", local_storage, output)
-                self._check_storage(ctx, "sessionStorage", session_storage, output)
-                self._check_js_readable_auth_cookies(ctx, js_visible_cookie, browser_cookies, output)
-
-                if mixed_content_urls:
-                    output.findings.append(
-                        Finding(
-                            id="storage-mixed-content",
-                            title="Mixed Content: Insecure Subresources on an HTTPS Page",
-                            severity=severity_from_score(6.1),
-                            cvss_vector="AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
-                            cvss_score=6.1,
-                            cwe="CWE-319",
-                            description="The page loads one or more subresources over plain "
-                            "HTTP while served over HTTPS.",
-                            evidence="; ".join(mixed_content_urls[:5]),
-                            impact="Insecure subresources can be intercepted or modified by a "
-                            "network attacker (e.g. to inject malicious JavaScript), undermining "
-                            "the page's HTTPS guarantees.",
-                            remediation="Serve all subresources over HTTPS, or remove them.",
-                            affected_endpoint=ctx.target,
-                        )
+            else:
+                output.passed_controls.append(
+                    PassedControl(
+                        label="No mixed content",
+                        detail="All observed subresource requests used HTTPS.",
+                        scanner=self.name,
                     )
-                else:
-                    output.passed_controls.append(
-                        PassedControl(
-                            label="No mixed content",
-                            detail="All observed subresource requests used HTTPS.",
-                            scanner=self.name,
-                        )
-                    )
-            finally:
-                await browser.close()
+                )
+        finally:
+            await page_context.close()
 
         return output
 
