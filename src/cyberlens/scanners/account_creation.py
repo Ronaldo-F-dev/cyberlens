@@ -158,7 +158,8 @@ class AccountCreationScanner(BaseScanner):
             run_id = uuid.uuid4().hex[:10]
             filled_fields: dict[str, str] = {}
             for field in candidate.fields:
-                locator = page.locator(f'[name="{field.name}"]').first
+                selector = field.selector or f'[name="{field.name}"]'
+                locator = page.locator(selector).first
                 try:
                     if await locator.count() == 0:
                         continue

@@ -64,6 +64,13 @@ class PassedControl(BaseModel):
 class FormField(BaseModel):
     name: str
     type: str = "text"
+    selector: str | None = Field(
+        default=None,
+        description="CSS selector to locate this exact field in the rendered page, when it "
+        "was identified by something other than a `name` attribute (id, placeholder, or "
+        "aria-label — common for JS-controlled inputs with no `name` at all). None means "
+        "`[name=\"...\"]` is reliable and no override is needed.",
+    )
 
 
 class DiscoveredForm(BaseModel):

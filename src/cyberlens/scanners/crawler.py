@@ -33,6 +33,8 @@ from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 MAX_PAGES = 25
 MAX_DEPTH = 3
 _NAV_TIMEOUT_MS = 15_000
+_RENDER_SETTLE_TIMEOUT_MS = 5_000
+_RENDER_SETTLE_FIXED_WAIT_MS = 1_500
 
 
 class CrawlerScanner(BaseScanner):
@@ -128,6 +130,24 @@ class CrawlerScanner(BaseScanner):
                 return None
             if "html" not in response.headers.get("content-type", ""):
                 return None
+            # 'load' fires once the initial bundle has loaded, but a lot of real
+            # apps then do async work (data fetches, lazy-loaded chunks, an
+            # auth-check call before deciding what to render) before the actual
+            # page content — including forms — appears in the DOM. Wait for
+            # network activity to settle first (catches an API call deciding
+            # what to render)...
+            try:
+                await page.wait_for_load_state("networkidle", timeout=_RENDER_SETTLE_TIMEOUT_MS)
+            except Exception:
+                pass
+            # ...then add a flat, unconditional short wait regardless: a plain
+            # JS setTimeout()-driven UI change (a fake "loading" delay, a CSS
+            # transition gating visibility, client-side-only state with no
+            # network call at all) involves no network activity whatsoever,
+            # so networkidle alone would already be satisfied before it fires.
+            # Best-effort either way — a page that's still mutating the DOM
+            # after this gets snapshotted as-is.
+            await page.wait_for_timeout(_RENDER_SETTLE_FIXED_WAIT_MS)
             return await page.content()
         except Exception:
             return None
@@ -190,6 +210,38 @@ _MEANINGFUL_INPUT_TYPES = frozenset(
 )
 
 
+def _field_identifier(field_tag) -> tuple[str, str | None] | None:
+    """Return (display_name, selector_override) for a field tag, trying a
+    `name` attribute first, then `id`, `placeholder`, `aria-label` in that
+    order. selector_override is None when `name` was usable (the default
+    `[name="..."]` selector is reliable); otherwise it's the CSS selector
+    that actually locates this element, since it has no `name` at all.
+
+    React/Vue apps very commonly build controlled inputs (value + onChange)
+    with no `name` attribute whatsoever — relying on `name` alone would
+    silently treat those inputs as if they didn't exist.
+    """
+    name = field_tag.get("name")
+    if name:
+        return name, None
+
+    field_id = field_tag.get("id")
+    if field_id:
+        return field_id, f'#{field_id}'
+
+    placeholder = field_tag.get("placeholder")
+    if placeholder:
+        escaped = placeholder.replace('"', '\\"')
+        return placeholder, f'[placeholder="{escaped}"]'
+
+    aria_label = field_tag.get("aria-label")
+    if aria_label:
+        escaped = aria_label.replace('"', '\\"')
+        return aria_label, f'[aria-label="{escaped}"]'
+
+    return None
+
+
 def _extract_inferred_form(soup: BeautifulSoup, page_url: str) -> DiscoveredForm | None:
     """Reconstruct a "form" from <input>/<textarea>/<select> elements that
     aren't wrapped in any <form> tag.
@@ -206,12 +258,14 @@ def _extract_inferred_form(soup: BeautifulSoup, page_url: str) -> DiscoveredForm
     for field_tag in soup.find_all(["input", "textarea", "select"]):
         if field_tag.find_parent("form") is not None:
             continue
-        if not field_tag.get("name"):
-            continue
         field_type = field_tag.get("type", "text").lower()
         if field_tag.name == "input" and field_type not in _MEANINGFUL_INPUT_TYPES:
             continue
-        fields.append(FormField(name=field_tag["name"], type=field_type))
+        identifier = _field_identifier(field_tag)
+        if identifier is None:
+            continue
+        name, selector = identifier
+        fields.append(FormField(name=name, type=field_type, selector=selector))
 
     has_password = any(f.type == "password" for f in fields)
     if not fields or (len(fields) < 2 and not has_password):

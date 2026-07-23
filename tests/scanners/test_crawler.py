@@ -98,6 +98,59 @@ def test_extract_ignores_single_loose_text_input_without_password():
     assert forms == []
 
 
+def test_extract_infers_form_from_nameless_inputs_via_id():
+    """React/Vue controlled inputs very commonly have no `name` attribute at
+    all — only requiring `name` would silently miss them entirely."""
+    html = """
+    <html><body>
+        <input id="email-field" type="email">
+        <input id="password-field" type="password">
+        <button type="button">Register</button>
+    </body></html>
+    """
+    _, forms = _extract_links_and_forms(html, "https://target.test/register", "target.test")
+
+    assert len(forms) == 1
+    assert forms[0].inferred is True
+    fields_by_name = {f.name: f for f in forms[0].fields}
+    assert fields_by_name["email-field"].selector == "#email-field"
+    assert fields_by_name["password-field"].selector == "#password-field"
+
+
+def test_extract_infers_form_from_nameless_inputs_via_placeholder():
+    html = """
+    <html><body>
+        <input placeholder="Email address" type="email">
+        <input placeholder="Password" type="password">
+        <button type="button">S'inscrire</button>
+    </body></html>
+    """
+    _, forms = _extract_links_and_forms(html, "https://target.test/register", "target.test")
+
+    assert len(forms) == 1
+    fields_by_name = {f.name: f for f in forms[0].fields}
+    assert fields_by_name["Email address"].selector == '[placeholder="Email address"]'
+
+
+def test_extract_ignores_completely_unidentifiable_inputs():
+    """An input with no name/id/placeholder/aria-label can't be targeted by
+    any selector — must be skipped, not crash."""
+    html = '<html><body><input type="text"><input type="password"></body></html>'
+    _, forms = _extract_links_and_forms(html, "https://target.test/", "target.test")
+
+    assert forms == []
+
+
+def test_extract_form_tag_fields_have_no_selector_override():
+    """Fields captured from a real <form> tag always have a `name` (that's
+    what makes native form-urlencoded submission work at all), so no
+    selector override is needed — locating by [name=...] is reliable."""
+    html = '<html><body><form method="post" action="/login"><input name="password" type="password"></form></body></html>'
+    _, forms = _extract_links_and_forms(html, "https://target.test/", "target.test")
+
+    assert forms[0].fields[0].selector is None
+
+
 def test_extract_prefers_real_form_fields_over_loose_duplicates():
     """Inputs already inside a <form> must not also be counted as loose/inferred."""
     html = """
