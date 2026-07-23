@@ -22,7 +22,7 @@ from urllib.parse import urljoin
 import httpx
 
 from cyberlens.core.cvss import severity_from_score
-from cyberlens.core.models import Finding, PassedControl
+from cyberlens.core.models import Finding, PassedControl, Severity
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
 # path -> (severity score, title, description, optional content marker substrings)
@@ -40,6 +40,14 @@ _SENSITIVE_PATHS: list[tuple[str, float, str, str, tuple[str, ...] | None]] = [
     ("/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code.", ('"sources"',)),
     ("/static/js/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code.", ('"sources"',)),
     ("/bundle.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code.", ('"sources"',)),
+    ("/package-lock.json", 5.3, "Dependency Lockfile Exposed", "package-lock.json is publicly reachable, revealing the exact dependency tree (versions useful for finding known-vulnerable packages).", ('"lockfileversion"',)),
+    ("/yarn.lock", 5.3, "Dependency Lockfile Exposed", "yarn.lock is publicly reachable, revealing the exact dependency tree.", ("# yarn lockfile",)),
+    ("/composer.lock", 5.3, "Dependency Lockfile Exposed", "composer.lock is publicly reachable, revealing the exact PHP dependency tree.", ('"packages"', '"content-hash"')),
+    ("/Pipfile.lock", 5.3, "Dependency Lockfile Exposed", "Pipfile.lock is publicly reachable, revealing the exact Python dependency tree.", ('"_meta"',)),
+    ("/uploads/", 4.3, "Directory Listing Enabled", "Directory listing is enabled, exposing the contents of a directory.", ("index of /", "directory listing for", "parent directory")),
+    ("/static/", 4.3, "Directory Listing Enabled", "Directory listing is enabled, exposing the contents of a directory.", ("index of /", "directory listing for", "parent directory")),
+    ("/backup/", 4.3, "Directory Listing Enabled", "Directory listing is enabled, exposing the contents of a directory.", ("index of /", "directory listing for", "parent directory")),
+    ("/files/", 4.3, "Directory Listing Enabled", "Directory listing is enabled, exposing the contents of a directory.", ("index of /", "directory listing for", "parent directory")),
 ]
 
 _OPENAPI_PATHS = ("/openapi.json", "/swagger.json", "/swagger/v1/swagger.json", "/api-docs")
@@ -82,6 +90,8 @@ class DiscoveryScanner(BaseScanner):
         await self._parse_openapi_spec(ctx, output)
         await self._check_graphql_introspection(ctx, output)
         await self._check_trace_method(ctx, output)
+        await self._check_dangerous_methods(ctx, output)
+        await self._check_robots_txt(ctx, output)
 
         if not output.findings:
             output.passed_controls.append(
@@ -258,3 +268,80 @@ class DiscoveryScanner(BaseScanner):
                     scanner=self.name,
                 )
             )
+
+    async def _check_dangerous_methods(self, ctx: ScanContext, output: ScannerOutput) -> None:
+        try:
+            response = await ctx.client.request("OPTIONS", ctx.target)
+        except httpx.HTTPError:
+            return
+
+        allow_header = response.headers.get("allow", "")
+        allowed_methods = {m.strip().upper() for m in allow_header.split(",") if m.strip()}
+        dangerous = allowed_methods & {"PUT", "DELETE", "CONNECT"}
+
+        if dangerous:
+            score = 5.3
+            output.findings.append(
+                Finding(
+                    id="discovery-dangerous-http-methods",
+                    title="Dangerous HTTP Methods Advertised",
+                    severity=severity_from_score(score),
+                    cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+                    cvss_score=score,
+                    cwe="CWE-16",
+                    description=f"The server advertises support for {', '.join(sorted(dangerous))} "
+                    "via the Allow header.",
+                    evidence=f"OPTIONS {ctx.target} -> Allow: {allow_header}",
+                    impact="If actually enabled (rather than just advertised) on write-capable "
+                    "routes, PUT/DELETE can allow unauthorized file upload/modification/deletion, "
+                    "and CONNECT can enable proxying through the server.",
+                    remediation="Restrict the Allow header / actual method handling to only the "
+                    "methods each route genuinely needs; disable PUT/DELETE/CONNECT globally "
+                    "unless explicitly required and authenticated.",
+                    affected_endpoint=ctx.target,
+                )
+            )
+        else:
+            output.passed_controls.append(
+                PassedControl(
+                    label="No dangerous HTTP methods advertised",
+                    detail=f"OPTIONS {ctx.target} -> Allow: {allow_header or '(absent)'}",
+                    scanner=self.name,
+                )
+            )
+
+    async def _check_robots_txt(self, ctx: ScanContext, output: ScannerOutput) -> None:
+        url = urljoin(ctx.target, "/robots.txt")
+        try:
+            response = await ctx.client.get(url)
+        except httpx.HTTPError:
+            return
+        if response.status_code != 200:
+            return
+
+        disallowed = [
+            line.split(":", 1)[1].strip()
+            for line in response.text.splitlines()
+            if line.lower().startswith("disallow:") and line.split(":", 1)[1].strip() not in ("", "/")
+        ]
+        if not disallowed:
+            return
+
+        ctx.discovered_endpoints.update(disallowed)
+        output.findings.append(
+            Finding(
+                id="discovery-robots-txt-disclosure",
+                title="robots.txt Discloses Internal Paths",
+                severity=Severity.INFO,
+                description=f"robots.txt lists {len(disallowed)} Disallow entries, which "
+                "reveals paths the site owner considers sensitive enough to hide from search "
+                "engines (but which are still publicly reachable).",
+                evidence=f"GET {url} -> Disallow entries: {', '.join(disallowed[:15])}"
+                + (" ..." if len(disallowed) > 15 else ""),
+                impact="robots.txt is a convention respected by well-behaved crawlers only — "
+                "it provides a ready-made list of paths for an attacker to check first.",
+                remediation="Don't rely on robots.txt to hide sensitive paths; enforce real "
+                "authentication/authorization on them instead.",
+                affected_endpoint=url,
+            )
+        )

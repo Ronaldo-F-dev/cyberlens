@@ -4,6 +4,14 @@ from httpx import Response
 from cyberlens.scanners.discovery import DiscoveryScanner
 from tests.conftest import make_ctx
 
+_SAFE_OPTIONS_MOCK = ("OPTIONS", "https://target.test/", {"allow": "GET, HEAD, POST"})
+
+
+def _mock_options(allow: str = "GET, HEAD, POST") -> None:
+    respx.request("OPTIONS", "https://target.test/").mock(
+        return_value=Response(200, headers={"allow": allow})
+    )
+
 
 @respx.mock
 async def test_exposed_swagger_path_flagged(http_client):
@@ -13,6 +21,7 @@ async def test_exposed_swagger_path_flagged(http_client):
     respx.get(url__regex=r"https://target\.test/(?!docs$).*").mock(return_value=Response(404))
     respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await DiscoveryScanner().run(ctx)
@@ -30,6 +39,7 @@ async def test_spa_soft_404_does_not_false_positive(http_client):
     respx.get(url__regex=r"https://target\.test/.*").mock(return_value=spa_shell)
     respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await DiscoveryScanner().run(ctx)
@@ -49,6 +59,7 @@ async def test_spa_distinct_admin_page_still_flagged(http_client):
     respx.get(url__regex=r"https://target\.test/(?!admin$).*").mock(return_value=spa_shell)
     respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await DiscoveryScanner().run(ctx)
@@ -67,6 +78,7 @@ async def test_openapi_spec_parsed_and_endpoints_extracted(http_client):
     respx.get(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await DiscoveryScanner().run(ctx)
@@ -81,6 +93,7 @@ async def test_no_sensitive_paths_yields_passed_control(http_client):
     respx.get(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await DiscoveryScanner().run(ctx)
@@ -99,6 +112,7 @@ async def test_graphql_introspection_flagged(http_client):
     respx.get(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
     respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await DiscoveryScanner().run(ctx)
@@ -113,8 +127,71 @@ async def test_trace_method_enabled_flagged(http_client):
     respx.request("TRACE", "https://target.test/").mock(
         return_value=Response(200, text="TRACE / HTTP/1.1\r\nHost: target.test\r\n")
     )
+    _mock_options()
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await DiscoveryScanner().run(ctx)
 
     assert any(f.id == "discovery-trace-method-enabled" for f in output.findings)
+
+
+@respx.mock
+async def test_dangerous_http_methods_flagged(http_client):
+    respx.get(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options(allow="GET, POST, PUT, DELETE")
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await DiscoveryScanner().run(ctx)
+
+    assert any(f.id == "discovery-dangerous-http-methods" for f in output.findings)
+
+
+@respx.mock
+async def test_safe_http_methods_yields_passed_control(http_client):
+    respx.get(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options(allow="GET, HEAD, POST")
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await DiscoveryScanner().run(ctx)
+
+    assert not any(f.id == "discovery-dangerous-http-methods" for f in output.findings)
+    assert any(c.label == "No dangerous HTTP methods advertised" for c in output.passed_controls)
+
+
+@respx.mock
+async def test_robots_txt_disclosure_flagged(http_client):
+    respx.get("https://target.test/robots.txt").mock(
+        return_value=Response(200, text="User-agent: *\nDisallow: /admin\nDisallow: /internal-api\nDisallow: /\n")
+    )
+    respx.get(url__regex=r"https://target\.test/(?!robots\.txt$).*").mock(return_value=Response(404))
+    respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await DiscoveryScanner().run(ctx)
+
+    finding = next(f for f in output.findings if f.id == "discovery-robots-txt-disclosure")
+    assert "/admin" in finding.evidence
+    assert "/internal-api" in finding.evidence
+    assert "/admin" in ctx.discovered_endpoints
+
+
+@respx.mock
+async def test_lockfile_exposure_flagged(http_client):
+    respx.get("https://target.test/package-lock.json").mock(
+        return_value=Response(200, text='{"name": "app", "lockfileVersion": 3, "packages": {}}')
+    )
+    respx.get(url__regex=r"https://target\.test/(?!package-lock\.json$).*").mock(return_value=Response(404))
+    respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await DiscoveryScanner().run(ctx)
+
+    assert any(f.id == "discovery-exposed-package-lock.json" for f in output.findings)
