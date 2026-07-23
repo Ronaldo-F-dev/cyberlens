@@ -45,7 +45,7 @@ cyberlens scan https://example.com --active-forms
 | Module | Checks |
 |---|---|
 | `recon` | DNS records, resolved IP, server banner |
-| `headers` | CSP/HSTS/Permissions-Policy/COOP/COEP/CORP presence, cookie flags, CORS misconfiguration, X-Powered-By, deprecated X-XSS-Protection |
+| `headers` | CSP/HSTS/Permissions-Policy/COOP/COEP/CORP/X-Content-Type-Options presence, clickjacking protection, cookie flags (HttpOnly/Secure/SameSite), Cache-Control: no-store on session-bearing responses, CORS misconfiguration, X-Powered-By, deprecated X-XSS-Protection |
 | `tls` | Protocol version, cipher suite, certificate expiry, plaintext-HTTP detection |
 | `discovery` | Common sensitive paths (`/docs`, `/swagger`, `/.env`, `/.git/config`, `/admin`, source maps, ...), OpenAPI/Swagger schema parsing, GraphQL introspection, HTTP TRACE method |
 | `jwt` | JWT `alg:none` / weak-secret acceptance, auth-endpoint rate-limit probing |
