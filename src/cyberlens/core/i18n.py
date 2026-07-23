@@ -41,10 +41,6 @@ _STRINGS: dict[str, dict] = {
             "detailed in Section 5, ordered by severity, with remediation guidance for each."
         ),
         "exec_summary_no_findings": "No findings were identified by the modules run in this scan.",
-        "ai_disclosure": (
-            "Generated with AI assistance ({provider}) from this scan's own findings. Verify "
-            "against Section 5 before distribution."
-        ),
         "endpoints_table_title": "Endpoints",
         "endpoints_intro": "Every path/URL confirmed reachable during this scan.",
         "no_endpoints_discovered": "No endpoints were confirmed reachable beyond the target itself.",
@@ -136,10 +132,6 @@ _STRINGS: dict[str, dict] = {
             "recommandations de remédiation associées."
         ),
         "exec_summary_no_findings": "Aucune vulnérabilité n'a été identifiée par les modules exécutés lors de ce scan.",
-        "ai_disclosure": (
-            "Généré avec l'assistance d'une IA ({provider}) à partir des résultats de ce scan. "
-            "À vérifier par rapport à la section 5 avant toute diffusion."
-        ),
         "endpoints_table_title": "Endpoints",
         "endpoints_intro": "Chaque chemin/URL confirmé accessible durant ce scan.",
         "no_endpoints_discovered": "Aucun endpoint confirmé accessible en dehors de la cible elle-même.",

@@ -58,7 +58,20 @@ def test_render_html_uses_ai_summary_when_present():
     html = render_html(result)
 
     assert "This is the AI-written narrative summary." in html
-    assert "OpenRouter (poolside/laguna-s-2.1:free)" in html
+
+
+def test_render_html_never_discloses_ai_provider_in_report_body():
+    """The report never reveals which (if any) LLM wrote the executive
+    summary — that's tracked in ScanResult.ai_summary_provider for the JSON
+    export/API consumers, not shown in the PDF/HTML a client reads."""
+    result = _sample_result()
+    result.ai_executive_summary = "This is the AI-written narrative summary."
+    result.ai_summary_provider = "OpenRouter (poolside/laguna-s-2.1:free)"
+
+    html = render_html(result)
+
+    assert "OpenRouter" not in html
+    assert "Generated with AI assistance" not in html
 
 
 def test_render_html_falls_back_to_static_summary_without_ai():

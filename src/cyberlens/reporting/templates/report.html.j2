@@ -56,7 +56,6 @@
     <h2>{{ t.section_1_title }}</h2>
     {% if result.ai_executive_summary %}
     <p>{{ result.ai_executive_summary }}</p>
-    <p class="ai-disclosure">{{ t.ai_disclosure.format(provider=result.ai_summary_provider) }}</p>
     {% else %}
     <p>{{ t.exec_summary_static.format(
         target=result.target|e,

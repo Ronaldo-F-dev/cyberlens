@@ -204,13 +204,6 @@ section h3:first-of-type {
     margin-top: 0;
 }
 
-.ai-disclosure {
-    font-size: 8.3pt;
-    font-style: italic;
-    color: #868b94;
-    margin-top: -0.3em;
-}
-
 table.info-table {
     width: 100%;
     border-collapse: collapse;
