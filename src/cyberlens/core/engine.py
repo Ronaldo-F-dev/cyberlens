@@ -185,24 +185,29 @@ async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, pas
     user sees — e.g. a page that shows a login gate to anonymous visitors
     and its real content (often its own form) to a logged-in one.
     """
-    pages_before = len(ctx.discovered_pages)
-    forms_before = len(ctx.discovered_forms)
+    pages_before = set(ctx.discovered_pages)
+    forms_before = list(ctx.discovered_forms)
 
     success, detail = await attempt_login(ctx, username, password)
     if not success:
         result.errors.append(f"auth: {detail}")
         return
 
-    # The authenticated view supersedes the unauthenticated one entirely —
-    # a page that showed a login gate before now shows its real content, so
-    # clear discovered_pages/forms before re-crawling rather than appending
-    # to them. Without this, a stale unauthenticated-pass entry (e.g. a
-    # login form's fields, wrongly still attributed to a page that no
-    # longer shows them once logged in) would sit in the final report right
-    # alongside the corrected one — confusing at best. discovered_endpoints
-    # is deliberately left alone: discovery.py (sensitive paths, robots.txt)
-    # also contributes to it, in the same stage as crawler, and clearing it
-    # here would silently drop those.
+    # Re-crawl from a clean slate, then merge per-page rather than either
+    # blindly appending (first attempt: left a stale unauthenticated-pass
+    # form, e.g. a login gate's fields, wrongly attributed to a page that
+    # shows different content once logged in) or blindly replacing
+    # everything (second attempt: silently dropped forms on pages the
+    # authenticated crawl simply never revisits at all — e.g. /register,
+    # once logged in, is usually no longer linked from the nav, but it's
+    # still a real, directly-reachable page with a real form that an
+    # anonymous attacker can still hit). The correct rule: for any page URL
+    # the authenticated pass actually revisited, trust *only* its version
+    # (current and more accurate for that URL, even if that's "no form
+    # here anymore"); for a page it never got back to, keep what the
+    # unauthenticated pass found, since that's still real. discovered_endpoints
+    # is deliberately left alone throughout: discovery.py (sensitive paths,
+    # robots.txt) also contributes to it in the same stage as crawler.
     ctx.discovered_pages.clear()
     ctx.discovered_forms.clear()
     result.findings = [f for f in result.findings if f.id != "crawler-site-map"]
@@ -215,13 +220,18 @@ async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, pas
     except Exception as exc:
         result.errors.append(f"auth: re-crawl after login raised {exc!r}")
 
+    revisited_pages = set(ctx.discovered_pages)
+    carried_over_forms = [f for f in forms_before if f.page_url not in revisited_pages]
+    ctx.discovered_forms = carried_over_forms + ctx.discovered_forms
+    ctx.discovered_pages |= pages_before
+
     ctx.tech_fingerprint["authenticated"] = "true"
     result.passed_controls.append(
         PassedControl(
             label="Authenticated session established",
             detail=f"{detail}. Re-crawled authenticated: {len(ctx.discovered_pages)} page(s), "
-            f"{len(ctx.discovered_forms)} form(s) found (vs. {pages_before} page(s), "
-            f"{forms_before} form(s) before logging in).",
+            f"{len(ctx.discovered_forms)} form(s) found in total ({len(carried_over_forms)} "
+            "of them only reachable before logging in).",
             scanner="auth",
         )
     )

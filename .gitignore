@@ -30,3 +30,7 @@ packaging/windows/input/
 *.deb
 *.dmg
 *.exe
+
+# Default output of `cyberlens inspect` when run from the repo root.
+/inspect.html
+/inspect.png

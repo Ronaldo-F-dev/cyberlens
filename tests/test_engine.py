@@ -5,7 +5,7 @@ from httpx import Response
 
 import cyberlens.core.engine as engine_module
 from cyberlens.core.engine import run_scan
-from cyberlens.core.models import DiscoveredForm, Finding, ScanResult, Severity
+from cyberlens.core.models import DiscoveredForm, Finding, FormField, ScanResult, Severity
 from cyberlens.scanners.base import ScanContext
 
 
@@ -131,29 +131,52 @@ async def test_run_scan_skips_auth_when_no_credentials():
     assert "authenticated" not in result.tech_fingerprint
 
 
-async def test_authenticate_clears_stale_pages_and_forms_before_recrawl(monkeypatch):
-    """Regression test: a page that shows a login gate to anonymous visitors
-    (and so gets its login form's fields wrongly recorded against it during
-    the unauthenticated pass) must not still show those stale fields in the
-    final report once the authenticated re-crawl finds its real content."""
+async def test_authenticate_merges_per_page_keeping_unrevisited_forms(monkeypatch):
+    """Regression test for two bugs found in sequence:
+
+    1. A page that shows a login gate to anonymous visitors (and so gets
+       its login form's fields wrongly recorded against it during the
+       unauthenticated pass) must not still show those stale fields once
+       the authenticated re-crawl actually revisits that same page and
+       finds different (or no) content there.
+    2. A page the authenticated crawl simply never revisits at all — e.g. a
+       registration page no longer linked from the nav once logged in —
+       must NOT lose the form the unauthenticated pass already found there.
+       It's still a real, directly-reachable page; an earlier fix for bug 1
+       overcorrected by unconditionally clearing everything, which silently
+       dropped this case instead of merging per-page.
+    """
     monkeypatch.setattr("cyberlens.scanners.crawler.async_playwright", _fake_async_playwright)
 
     with respx.mock:
+        # The authenticated crawl only ever revisits the homepage (nothing
+        # links to /register in this mocked page) and finds no form there
+        # anymore.
         respx.get("https://target.test/").mock(
             return_value=Response(
-                200, text="<html><body>no forms here</body></html>", headers={"content-type": "text/html"}
+                200,
+                text="<html><body>logged in, no form here now</body></html>",
+                headers={"content-type": "text/html"},
             )
         )
 
         async with httpx.AsyncClient() as client:
             ctx = ScanContext(target="https://target.test/", client=client)
-            ctx.discovered_pages.add("https://target.test/gated-page")
+            ctx.discovered_pages.update({"https://target.test/", "https://target.test/register"})
             ctx.discovered_forms.append(
                 DiscoveredForm(
-                    page_url="https://target.test/gated-page",
-                    action="https://target.test/gated-page",
+                    page_url="https://target.test/",
+                    action="https://target.test/",
                     method="get",
-                    fields=[],
+                    fields=[FormField(name="email", type="email")],
+                )
+            )
+            ctx.discovered_forms.append(
+                DiscoveredForm(
+                    page_url="https://target.test/register",
+                    action="https://target.test/register",
+                    method="get",
+                    fields=[FormField(name="email", type="email")],
                 )
             )
             result = ScanResult(target="https://target.test/", scan_date="2026-01-01")
@@ -173,6 +196,9 @@ async def test_authenticate_clears_stale_pages_and_forms_before_recrawl(monkeypa
 
             await engine_module._authenticate(ctx, result, "tester", "pw")
 
-    assert "https://target.test/gated-page" not in ctx.discovered_pages
-    assert not any(f.page_url == "https://target.test/gated-page" for f in ctx.discovered_forms)
+    # Homepage WAS revisited and found to have no form now -> stale entry gone.
+    assert not any(f.page_url == "https://target.test/" for f in ctx.discovered_forms)
+    # /register was NOT revisited -> its unauthenticated-pass form survives.
+    assert any(f.page_url == "https://target.test/register" for f in ctx.discovered_forms)
+    assert "https://target.test/register" in ctx.discovered_pages
     assert sum(1 for f in result.findings if f.id == "crawler-site-map") == 1
