@@ -155,6 +155,57 @@ def test_scan_accepts_french_language(tmp_path, monkeypatch):
     assert "Rapport de Pentest" in output_path.read_text()
 
 
+async def _fake_run_local_scan(path, modules=None, timeout=10.0):
+    return _fake_scan_result()
+
+
+def test_scan_local_writes_json_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_local_scan", _fake_run_local_scan)
+    output_path = tmp_path / "report.json"
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+
+    result = runner.invoke(
+        app,
+        [
+            "scan-local",
+            str(project_dir),
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert output_path.exists()
+    assert "CyberLens Scan" in result.output
+
+
+def test_scan_local_rejects_non_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_local_scan", _fake_run_local_scan)
+    not_a_dir = tmp_path / "not_a_dir.txt"
+    not_a_dir.write_text("hi")
+
+    result = runner.invoke(app, ["scan-local", str(not_a_dir)])
+
+    assert result.exit_code == 1
+    assert "Not a directory" in result.output
+
+
+def test_scan_local_rejects_unknown_module(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_local_scan", _fake_run_local_scan)
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+
+    result = runner.invoke(
+        app, ["scan-local", str(project_dir), "--modules", "not-a-module"]
+    )
+
+    assert result.exit_code == 1
+    assert "Unknown module" in result.output
+
+
 def test_bare_invocation_shows_command_list_instead_of_erroring():
     result = runner.invoke(app, [])
 

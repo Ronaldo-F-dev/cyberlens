@@ -15,6 +15,7 @@ from cyberlens.core.ai_summary import generate_executive_summary
 from cyberlens.core.engine import ALL_SCANNERS, run_scan
 from cyberlens.core.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from cyberlens.core.models import ScanResult
+from cyberlens.local.engine import ALL_LOCAL_SCANNERS, run_local_scan
 from cyberlens.reporting.generator import generate_report
 
 app = typer.Typer(
@@ -147,6 +148,95 @@ def scan(
 
     report_path = generate_report(result, output, format, language=language)
     console.print(f"\n[bold green]Report written to {report_path}[/bold green]")
+
+
+@app.command("scan-local")
+def scan_local(
+    path: Path = typer.Argument(..., help="Path to the local project directory to scan."),
+    output: Path = typer.Option(Path("report.pdf"), "--output", "-o", help="Report output path."),
+    format: str = typer.Option("pdf", "--format", "-f", help="Report format: pdf, html, or json."),
+    modules: str = typer.Option(
+        None,
+        "--modules",
+        "-m",
+        help="Comma-separated local scanner modules to run (default: all). Available: "
+        f"{', '.join(ALL_LOCAL_SCANNERS)}",
+    ),
+    timeout: float = typer.Option(
+        10.0, "--timeout", help="Timeout in seconds for the OSV.dev dependency lookup."
+    ),
+    ai_summary: bool = typer.Option(
+        True,
+        "--ai-summary/--no-ai-summary",
+        help="Generate the executive summary with an LLM (sends finding titles to a "
+        "third-party API — see README). Falls back to the static summary if unavailable.",
+    ),
+    language: str = typer.Option(
+        DEFAULT_LANGUAGE,
+        "--language",
+        "-l",
+        help=f"Report language for PDF/HTML output. Available: {', '.join(SUPPORTED_LANGUAGES)}.",
+    ),
+) -> None:
+    """Scan a local project directory (source code, not a live URL) and write a report.
+
+    Unlike `scan`, this never sends traffic to the project itself — it only reads files
+    on disk. The one exception is the `dependencies` module, which queries the public
+    OSV.dev advisory database over HTTPS about package name/version pairs (never your code).
+    """
+    if not path.is_dir():
+        console.print(f"[red]Not a directory: {path}[/red]")
+        raise typer.Exit(code=1)
+
+    selected_modules = [m.strip() for m in modules.split(",")] if modules else None
+    if selected_modules:
+        unknown = set(selected_modules) - set(ALL_LOCAL_SCANNERS)
+        if unknown:
+            console.print(f"[red]Unknown module(s): {', '.join(sorted(unknown))}[/red]")
+            raise typer.Exit(code=1)
+
+    if format not in ("pdf", "html", "json"):
+        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, or json.[/red]")
+        raise typer.Exit(code=1)
+
+    if language not in SUPPORTED_LANGUAGES:
+        console.print(
+            f"[red]Unknown language: {language!r}. Available: {', '.join(SUPPORTED_LANGUAGES)}.[/red]"
+        )
+        raise typer.Exit(code=1)
+
+    with console.status(f"[bold green]Scanning {path}..."):
+        result = asyncio.run(
+            _scan_local_and_summarize(str(path), selected_modules, timeout, ai_summary, language)
+        )
+
+    _print_summary(result)
+
+    for error in result.errors:
+        console.print(f"[yellow]Warning:[/yellow] {error}")
+
+    report_path = generate_report(result, output, format, language=language)
+    console.print(f"\n[bold green]Report written to {report_path}[/bold green]")
+
+
+async def _scan_local_and_summarize(
+    path: str,
+    selected_modules: list[str] | None,
+    timeout: float,
+    ai_summary: bool,
+    language: str,
+) -> ScanResult:
+    result = await run_local_scan(path, modules=selected_modules, timeout=timeout)
+
+    if ai_summary:
+        summary, provider_or_error = await generate_executive_summary(result, language=language)
+        if summary:
+            result.ai_executive_summary = summary
+            result.ai_summary_provider = provider_or_error
+        else:
+            result.errors.append(f"ai_summary: {provider_or_error}")
+
+    return result
 
 
 async def _scan_and_summarize(
