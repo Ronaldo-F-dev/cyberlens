@@ -63,10 +63,11 @@ _MISSING_HEADER_CHECKS: list[tuple[str, str, str, str, str, str]] = [
 
 _PRESENT_HEADER_LABELS = {
     "strict-transport-security": "HSTS",
-    "x-frame-options": "X-Frame-Options",
     "x-content-type-options": "X-Content-Type-Options",
     "referrer-policy": "Referrer-Policy",
 }
+
+_VALID_XFO_VALUES = ("DENY", "SAMEORIGIN")
 
 
 class HeadersScanner(BaseScanner):
@@ -113,10 +114,52 @@ class HeadersScanner(BaseScanner):
 
         self._check_x_powered_by(ctx, headers, output)
         self._check_deprecated_xss_protection(ctx, headers, output)
+        self._check_clickjacking_protection(ctx, headers, output)
         self._check_cookies(ctx, response, output)
         await self._check_cors(ctx, output)
 
         return output
+
+    def _check_clickjacking_protection(
+        self, ctx: ScanContext, headers: httpx.Headers, output: ScannerOutput
+    ) -> None:
+        xfo = headers.get("x-frame-options", "").strip().upper()
+        csp = headers.get("content-security-policy", "")
+        has_frame_ancestors = "frame-ancestors" in csp.lower()
+        has_valid_xfo = xfo in _VALID_XFO_VALUES
+
+        if has_valid_xfo or has_frame_ancestors:
+            via = f"X-Frame-Options: {xfo}" if has_valid_xfo else "CSP frame-ancestors"
+            output.passed_controls.append(
+                PassedControl(
+                    label="Clickjacking protection",
+                    detail=f"Framing is restricted via {via}.",
+                    scanner=self.name,
+                )
+            )
+            return
+
+        score = 4.3
+        output.findings.append(
+            Finding(
+                id="headers-missing-clickjacking-protection",
+                title="Missing Clickjacking Protection",
+                severity=_severity_for(score),
+                cvss_vector="AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+                cvss_score=score,
+                cwe="CWE-1021",
+                description="Neither a valid X-Frame-Options header (DENY/SAMEORIGIN) nor a "
+                "Content-Security-Policy frame-ancestors directive is present.",
+                evidence=f"GET {ctx.target} — X-Frame-Options: {xfo or '(absent)'}, "
+                f"CSP frame-ancestors present: {has_frame_ancestors}.",
+                impact="The page can be embedded in an attacker-controlled iframe, enabling "
+                "clickjacking (UI redress) attacks that trick users into performing unintended "
+                "actions.",
+                remediation="Add Content-Security-Policy: frame-ancestors 'self' (preferred), "
+                "or X-Frame-Options: DENY / SAMEORIGIN.",
+                affected_endpoint=ctx.target,
+            )
+        )
 
     def _check_x_powered_by(self, ctx: ScanContext, headers: httpx.Headers, output: ScannerOutput) -> None:
         powered_by = headers.get("x-powered-by")

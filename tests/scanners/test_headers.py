@@ -36,7 +36,44 @@ async def test_present_headers_recorded_as_passed(http_client):
 
     passed_labels = {c.label for c in output.passed_controls}
     assert "HSTS" in passed_labels
-    assert "X-Frame-Options" in passed_labels
+    assert "Clickjacking protection" in passed_labels
+
+
+@respx.mock
+async def test_missing_clickjacking_protection_flagged(http_client):
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert any(f.id == "headers-missing-clickjacking-protection" for f in output.findings)
+
+
+@respx.mock
+async def test_csp_frame_ancestors_counts_as_clickjacking_protection(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(
+            200, headers={"content-security-policy": "default-src 'self'; frame-ancestors 'self'"}
+        )
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert not any(f.id == "headers-missing-clickjacking-protection" for f in output.findings)
+    assert any(c.label == "Clickjacking protection" for c in output.passed_controls)
+
+
+@respx.mock
+async def test_invalid_xfo_value_still_flagged(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers={"x-frame-options": "ALLOW-FROM https://evil.test"})
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert any(f.id == "headers-missing-clickjacking-protection" for f in output.findings)
 
 
 @respx.mock
