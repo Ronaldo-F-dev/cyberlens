@@ -67,6 +67,28 @@ def test_render_html_falls_back_to_static_summary_without_ai():
     assert "A security audit of" in html
 
 
+def test_render_html_french():
+    html = render_html(_sample_result(), language="fr")
+    assert "Rapport de Pentest" in html
+    assert 'lang="fr"' in html
+    assert "Un audit de sécurité de" in html
+    assert "CONFIDENTIEL" in html
+    assert "__CONFIDENTIAL__" not in html
+    assert "CyberLens \\2014 Confidential" not in html
+
+
+def test_render_html_defaults_to_english():
+    html = render_html(_sample_result())
+    assert 'lang="en"' in html
+    assert "Pentest Report" in html
+
+
+def test_generate_report_pdf_french(tmp_path):
+    path = generate_report(_sample_result(), tmp_path / "report_fr.pdf", "pdf", language="fr")
+    assert path.exists()
+    assert path.read_bytes().startswith(b"%PDF")
+
+
 def test_generate_report_json(tmp_path):
     path = generate_report(_sample_result(), tmp_path / "report.json", "json")
     data = json.loads(path.read_text())

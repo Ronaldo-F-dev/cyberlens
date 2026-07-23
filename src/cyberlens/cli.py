@@ -13,6 +13,7 @@ from rich.table import Table
 from cyberlens import __version__
 from cyberlens.core.ai_summary import generate_executive_summary
 from cyberlens.core.engine import ALL_SCANNERS, run_scan
+from cyberlens.core.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from cyberlens.core.models import ScanResult
 from cyberlens.reporting.generator import generate_report
 
@@ -80,6 +81,12 @@ def scan(
         help="Generate the executive summary with an LLM (sends target/finding titles to a "
         "third-party API — see README). Falls back to the static summary if unavailable.",
     ),
+    language: str = typer.Option(
+        DEFAULT_LANGUAGE,
+        "--language",
+        "-l",
+        help=f"Report language for PDF/HTML output. Available: {', '.join(SUPPORTED_LANGUAGES)}.",
+    ),
 ) -> None:
     """Scan TARGET and write a security report to OUTPUT."""
     console.print(_DISCLAIMER)
@@ -114,10 +121,16 @@ def scan(
         console.print(f"[red]Unknown format: {format!r}. Use pdf, html, or json.[/red]")
         raise typer.Exit(code=1)
 
+    if language not in SUPPORTED_LANGUAGES:
+        console.print(
+            f"[red]Unknown language: {language!r}. Available: {', '.join(SUPPORTED_LANGUAGES)}.[/red]"
+        )
+        raise typer.Exit(code=1)
+
     with console.status(f"[bold green]Scanning {target}..."):
         result = asyncio.run(
             _scan_and_summarize(
-                target, selected_modules, timeout, active_forms, ai_summary
+                target, selected_modules, timeout, active_forms, ai_summary, language
             )
         )
 
@@ -126,7 +139,7 @@ def scan(
     for error in result.errors:
         console.print(f"[yellow]Warning:[/yellow] {error}")
 
-    report_path = generate_report(result, output, format)
+    report_path = generate_report(result, output, format, language=language)
     console.print(f"\n[bold green]Report written to {report_path}[/bold green]")
 
 
@@ -136,11 +149,12 @@ async def _scan_and_summarize(
     timeout: float,
     active_forms: bool,
     ai_summary: bool,
+    language: str,
 ) -> ScanResult:
     result = await run_scan(target, modules=selected_modules, timeout=timeout, active_forms=active_forms)
 
     if ai_summary:
-        summary, provider_or_error = await generate_executive_summary(result)
+        summary, provider_or_error = await generate_executive_summary(result, language=language)
         if summary:
             result.ai_executive_summary = summary
             result.ai_summary_provider = provider_or_error

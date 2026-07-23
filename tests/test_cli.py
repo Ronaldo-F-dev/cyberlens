@@ -28,7 +28,7 @@ async def _fake_run_scan(target, modules=None, timeout=10.0, active_forms=False)
     return _fake_scan_result()
 
 
-async def _fake_generate_executive_summary(result):
+async def _fake_generate_executive_summary(result, language="en"):
     return None, "AI summary disabled in tests"
 
 
@@ -118,3 +118,38 @@ def test_scan_rejects_unknown_module(monkeypatch):
 
     assert result.exit_code == 1
     assert "Unknown module" in result.output
+
+
+def test_scan_rejects_unknown_language(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--language", "de"],
+    )
+
+    assert result.exit_code == 1
+    assert "Unknown language" in result.output
+
+
+def test_scan_accepts_french_language(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    output_path = tmp_path / "report_fr.html"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--language",
+            "fr",
+            "--format",
+            "html",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Rapport de Pentest" in output_path.read_text()

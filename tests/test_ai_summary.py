@@ -162,3 +162,37 @@ def test_build_prompt_includes_target_and_top_findings():
     assert "example.invalid" in prompt
     assert "Missing CSP" in prompt
     assert "HIGH=1" in prompt
+
+
+def test_build_prompt_defaults_to_english_instruction():
+    prompt = ai_summary.build_prompt(_sample_result())
+    assert "Write the summary in English." in prompt
+
+
+def test_build_prompt_french_instruction():
+    prompt = ai_summary.build_prompt(_sample_result(), language="fr")
+    assert "Write the summary in French" in prompt
+
+
+async def test_generate_executive_summary_passes_language_to_prompt(monkeypatch):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY_1", "key1")
+
+    captured_prompts = []
+
+    def factory(*args, **kwargs):
+        client = MagicMock()
+        client.close = AsyncMock()
+
+        async def create(*a, **kw):
+            captured_prompts.append(kw["messages"][0]["content"])
+            return _FakeResponse("Résumé en français.")
+
+        client.chat.completions.create = create
+        return client
+
+    with patch.object(ai_summary, "AsyncOpenAI", side_effect=factory):
+        summary, _ = await ai_summary.generate_executive_summary(_sample_result(), language="fr")
+
+    assert summary == "Résumé en français."
+    assert "Write the summary in French" in captured_prompts[0]

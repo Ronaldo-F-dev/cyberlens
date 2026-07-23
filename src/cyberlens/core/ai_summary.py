@@ -21,6 +21,7 @@ import os
 from dotenv import load_dotenv
 from openai import APIError, AsyncOpenAI
 
+from cyberlens.core.i18n import DEFAULT_LANGUAGE
 from cyberlens.core.models import ScanResult
 
 load_dotenv()
@@ -38,6 +39,11 @@ _VERCEL_MODELS = ("poolside/laguna-s-2.1-free",)
 _MAX_TOKENS = 500
 _TIMEOUT_SECONDS = 20.0
 _MAX_FINDINGS_IN_PROMPT = 10
+
+_LANGUAGE_INSTRUCTIONS = {
+    "en": "Write the summary in English.",
+    "fr": "Write the summary in French (Français).",
+}
 
 
 def _build_attempts() -> list[tuple[str, str, str, str]]:
@@ -64,19 +70,20 @@ def _build_attempts() -> list[tuple[str, str, str, str]]:
     return attempts
 
 
-def build_prompt(result: ScanResult) -> str:
+def build_prompt(result: ScanResult, language: str = DEFAULT_LANGUAGE) -> str:
     counts = result.severity_counts
     top_findings = (
         "\n".join(f"- [{f.severity.value}] {f.title}" for f in result.findings_sorted[:_MAX_FINDINGS_IN_PROMPT])
         or "(none)"
     )
+    language_instruction = _LANGUAGE_INSTRUCTIONS.get(language, _LANGUAGE_INSTRUCTIONS[DEFAULT_LANGUAGE])
 
     return (
         "You are a senior application security consultant writing the executive summary "
         "section of a professional penetration test report. Write 150-250 words in plain "
-        "English, in flowing paragraphs (no markdown headers or bullet lists), for an "
+        "language, in flowing paragraphs (no markdown headers or bullet lists), for an "
         "audience of engineering managers who are not security specialists. Do not invent "
-        "findings beyond what is listed below.\n\n"
+        f"findings beyond what is listed below. {language_instruction}\n\n"
         f"Target: {result.target}\n"
         f"Scan date: {result.scan_date}\n"
         f"Findings by severity: CRITICAL={counts['CRITICAL']}, HIGH={counts['HIGH']}, "
@@ -88,7 +95,9 @@ def build_prompt(result: ScanResult) -> str:
     )
 
 
-async def generate_executive_summary(result: ScanResult) -> tuple[str | None, str | None]:
+async def generate_executive_summary(
+    result: ScanResult, language: str = DEFAULT_LANGUAGE
+) -> tuple[str | None, str | None]:
     """Try each configured (key, model) combination in order.
 
     Returns (summary_text, provider_label) on success, or (None, error_detail)
@@ -98,7 +107,7 @@ async def generate_executive_summary(result: ScanResult) -> tuple[str | None, st
     if not attempts:
         return None, "no AI provider configured (set OPENROUTER_API_KEY — see README)"
 
-    prompt = build_prompt(result)
+    prompt = build_prompt(result, language=language)
     last_error = "no attempts made"
 
     for provider_label, api_key, base_url, model in attempts:

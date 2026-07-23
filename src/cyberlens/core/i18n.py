@@ -1,0 +1,184 @@
+"""Report string translations (English/French).
+
+The scan data itself (Severity enum values, JSON export, etc.) always
+stays in canonical English regardless of report language — only what's
+rendered in the PDF/HTML template is translated, via the `t` dict passed
+into the Jinja context (see reporting/generator.py).
+"""
+
+from __future__ import annotations
+
+SUPPORTED_LANGUAGES = ("en", "fr")
+DEFAULT_LANGUAGE = "en"
+
+_STRINGS: dict[str, dict] = {
+    "en": {
+        "report_title": "Pentest Report",
+        "security_audit": "Security Audit",
+        "target": "Target",
+        "ip_address": "IP Address",
+        "test_date": "Test Date",
+        "max_severity": "Max Severity",
+        "generated_by": "Generated {date} by CyberLens",
+        "confidential": "CONFIDENTIAL",
+        "tagline": "Application Security & Attack Surface Scanner",
+        "section_1_title": "1. Executive Summary",
+        "section_2_title": "2. Methodology",
+        "section_3_title": "3. Technical Information",
+        "section_4_title": "4. Findings",
+        "section_5_title": "5. Passed Controls",
+        "section_6_title": "6. Prioritized Recommendations",
+        "section_7_title": "7. Conclusion",
+        "exec_summary_static": (
+            "A security audit of <strong>{target}</strong> was performed on {date} using "
+            "CyberLens. The scan identified {critical} critical, {high} high, {medium} medium "
+            "and {low} low severity findings, plus {info} informational notes, across "
+            "{passed} passed control checks."
+        ),
+        "exec_summary_highest": (
+            "The highest severity identified is <strong>{severity}</strong>. Findings are "
+            "detailed in Section 4, ordered by severity, with remediation guidance for each."
+        ),
+        "exec_summary_no_findings": "No findings were identified by the modules run in this scan.",
+        "ai_disclosure": (
+            "Generated with AI assistance ({provider}) from this scan's own findings. Verify "
+            "against Section 4 before distribution."
+        ),
+        "methodology_phase": "Phase",
+        "methodology_checks": "Checks performed",
+        "methodology_rows": [
+            ("Passive recon", "DNS enumeration, IP resolution, server banner fingerprint"),
+            (
+                "HTTP header analysis",
+                "Security headers (CSP, HSTS, Permissions-Policy, COOP/COEP/CORP), cookie flags, CORS",
+            ),
+            ("TLS analysis", "Protocol version, cipher suite, certificate validity/expiry"),
+            ("Endpoint discovery", "Common sensitive paths, OpenAPI/Swagger specification parsing"),
+            (
+                "Authentication testing",
+                "JWT alg:none / weak-secret checks, auth endpoint rate-limit probing",
+            ),
+            ("Information disclosure", "Secret pattern matching, stack traces, internal route leakage"),
+            ("WebSocket configuration", "Socket.IO handshake auth, CORS, version disclosure"),
+        ],
+        "no_findings_to_report": "No findings to report.",
+        "description": "Description",
+        "evidence": "Evidence",
+        "evidence_screenshot": "Evidence (Screenshot)",
+        "impact": "Impact",
+        "remediation": "Remediation",
+        "cvss": "CVSS",
+        "cwe": "CWE",
+        "endpoint": "Endpoint",
+        "no_passed_controls": "No passed controls were recorded.",
+        "no_remediation_needed": "No remediation actions required.",
+        "priority": "Priority",
+        "action": "Action",
+        "related_finding": "Related finding",
+        "urgent": "URGENT",
+        "see_finding_description": "See finding description.",
+        "conclusion_text": (
+            "This report was generated automatically by CyberLens. Findings reflect only the "
+            "modules executed during this scan; a manual review is recommended to validate "
+            "business-logic and authorization flows that automated scanning cannot fully cover."
+        ),
+        "report_generated_on": "Report generated on: {date}",
+        "severity_labels": {
+            "CRITICAL": "CRITICAL",
+            "HIGH": "HIGH",
+            "MEDIUM": "MEDIUM",
+            "LOW": "LOW",
+            "INFO": "INFO",
+        },
+    },
+    "fr": {
+        "report_title": "Rapport de Pentest",
+        "security_audit": "Audit de Sécurité",
+        "target": "Cible",
+        "ip_address": "Adresse IP",
+        "test_date": "Date du Test",
+        "max_severity": "Sévérité Maximale",
+        "generated_by": "Généré le {date} par CyberLens",
+        "confidential": "CONFIDENTIEL",
+        "tagline": "Scanner de Sécurité Applicative et de Surface d'Attaque",
+        "section_1_title": "1. Résumé Exécutif",
+        "section_2_title": "2. Méthodologie",
+        "section_3_title": "3. Informations Techniques",
+        "section_4_title": "4. Constatations",
+        "section_5_title": "5. Points Positifs",
+        "section_6_title": "6. Recommandations Prioritaires",
+        "section_7_title": "7. Conclusion",
+        "exec_summary_static": (
+            "Un audit de sécurité de <strong>{target}</strong> a été réalisé le {date} avec "
+            "CyberLens. Le scan a identifié {critical} vulnérabilité(s) critique(s), {high} "
+            "élevée(s), {medium} moyenne(s) et {low} faible(s), ainsi que {info} note(s) "
+            "informative(s), sur {passed} contrôle(s) validé(s)."
+        ),
+        "exec_summary_highest": (
+            "La sévérité la plus élevée identifiée est <strong>{severity}</strong>. Les "
+            "détails sont présentés en section 4, classés par sévérité, avec les "
+            "recommandations de remédiation associées."
+        ),
+        "exec_summary_no_findings": "Aucune vulnérabilité n'a été identifiée par les modules exécutés lors de ce scan.",
+        "ai_disclosure": (
+            "Généré avec l'assistance d'une IA ({provider}) à partir des résultats de ce scan. "
+            "À vérifier par rapport à la section 4 avant toute diffusion."
+        ),
+        "methodology_phase": "Phase",
+        "methodology_checks": "Vérifications effectuées",
+        "methodology_rows": [
+            ("Reconnaissance passive", "Énumération DNS, résolution IP, empreinte du bandeau serveur"),
+            (
+                "Analyse des en-têtes HTTP",
+                "En-têtes de sécurité (CSP, HSTS, Permissions-Policy, COOP/COEP/CORP), indicateurs de cookies, CORS",
+            ),
+            ("Analyse TLS", "Version du protocole, suite de chiffrement, validité/expiration du certificat"),
+            (
+                "Découverte d'endpoints",
+                "Chemins sensibles courants, analyse de la spécification OpenAPI/Swagger",
+            ),
+            (
+                "Tests d'authentification",
+                "JWT alg:none / secrets faibles, limitation de débit sur l'authentification",
+            ),
+            ("Divulgation d'informations", "Recherche de secrets, traces de pile, fuite de routes internes"),
+            ("Configuration WebSocket", "Authentification du handshake Socket.IO, CORS, divulgation de version"),
+        ],
+        "no_findings_to_report": "Aucune vulnérabilité à signaler.",
+        "description": "Description",
+        "evidence": "Preuve",
+        "evidence_screenshot": "Preuve (Capture d'écran)",
+        "impact": "Impact",
+        "remediation": "Remédiation",
+        "cvss": "CVSS",
+        "cwe": "CWE",
+        "endpoint": "Endpoint",
+        "no_passed_controls": "Aucun contrôle validé n'a été enregistré.",
+        "no_remediation_needed": "Aucune action de remédiation requise.",
+        "priority": "Priorité",
+        "action": "Action",
+        "related_finding": "Vulnérabilité associée",
+        "urgent": "URGENT",
+        "see_finding_description": "Voir la description de la vulnérabilité.",
+        "conclusion_text": (
+            "Ce rapport a été généré automatiquement par CyberLens. Les constatations "
+            "reflètent uniquement les modules exécutés lors de ce scan ; une revue manuelle "
+            "est recommandée pour valider la logique métier et les flux d'autorisation qu'un "
+            "scan automatisé ne peut pas entièrement couvrir."
+        ),
+        "report_generated_on": "Rapport généré le : {date}",
+        "severity_labels": {
+            "CRITICAL": "CRITIQUE",
+            "HIGH": "ÉLEVÉ",
+            "MEDIUM": "MOYEN",
+            "LOW": "FAIBLE",
+            "INFO": "INFO",
+        },
+    },
+}
+
+
+def get_strings(language: str) -> dict:
+    """Return the string table for `language`, falling back to English for
+    any language not in SUPPORTED_LANGUAGES."""
+    return _STRINGS.get(language, _STRINGS[DEFAULT_LANGUAGE])

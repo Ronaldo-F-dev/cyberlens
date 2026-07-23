@@ -42,12 +42,27 @@ key is set), the report falls back to the deterministic static summary — a sca
 fails because of this. Disable it entirely with `--no-ai-summary` if you'd rather not
 send the target/finding titles to a third-party API.
 
+### Report language
+
+`--language en` (default) or `--language fr` translates the report's structure: cover
+page, section titles, methodology table, static executive summary, table headers, and
+the running page header/footer (see `core/i18n.py`). When the AI executive summary is
+enabled, it's also generated directly in the selected language.
+
+**Scope boundary:** individual finding text (title, description, impact, remediation,
+evidence) is written by each scanner in English and is *not* translated — only the
+report's surrounding structure and the executive summary are. Fully localizing 15+
+scanners' worth of finding text is a much larger, separate effort; contributions welcome.
+
 ## Usage
 
 ```bash
 cyberlens scan https://example.com --output report.pdf
 cyberlens scan https://example.com --format html --output report.html
 cyberlens scan https://example.com --format json --output report.json
+
+# Report in French instead of English (default)
+cyberlens scan https://example.com --language fr --output rapport.pdf
 
 # Run a subset of modules, skip the interactive confirmation, custom timeout
 cyberlens scan https://example.com \
@@ -119,7 +134,8 @@ src/cyberlens/
 │   ├── candidates.py           # Shared GET/POST testable-input discovery (xss, sqli)
 │   ├── browsers.py              # Multi-engine Playwright runner + cross-browser merge (storage, xss, clickjacking)
 │   ├── ai_summary.py             # LLM executive-summary generation with provider/model fallback
-│   ├── http_client.py            # Shared httpx.AsyncClient config
+│   ├── i18n.py                    # Report string translations (en/fr)
+│   ├── http_client.py               # Shared httpx.AsyncClient config
 │   └── engine.py                # Orchestrates scanners, stamps scanner names, builds ScanResult
 ├── scanners/                # One module per check category (see table above)
 └── reporting/
