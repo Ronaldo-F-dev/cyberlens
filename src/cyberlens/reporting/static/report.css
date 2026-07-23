@@ -51,8 +51,8 @@ strong {
 .cover-page {
     height: 29.7cm;
     width: 21cm;
-    background: #14161a;
-    color: #f4f5f7;
+    background: #ffffff;
+    color: #23262b;
     position: relative;
     page-break-after: always;
     padding: 3.4cm 2.4cm;
@@ -71,16 +71,16 @@ strong {
     font-size: 15pt;
     font-weight: bold;
     letter-spacing: 6px;
-    color: #ff6b52;
+    color: #c0392b;
     margin-bottom: 0.3em;
 }
 
 .cover-wordmark span {
-    color: #f4f5f7;
+    color: #14161a;
 }
 
 .cover-tagline {
-    color: #868b94;
+    color: #6b7078;
     font-size: 9pt;
     letter-spacing: 0.4px;
     margin-bottom: 2.6cm;
@@ -92,10 +92,11 @@ strong {
     letter-spacing: 0.5px;
     line-height: 1.15;
     margin-bottom: 0.3em;
+    color: #14161a;
 }
 
 .cover-subtitle {
-    color: #b6bac2;
+    color: #565b64;
     font-size: 13pt;
     margin-bottom: 2.2cm;
     word-break: break-all;
@@ -110,7 +111,7 @@ strong {
 
 .cover-meta td {
     padding: 7px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1px solid #e6e7ea;
     vertical-align: top;
 }
 
@@ -125,7 +126,7 @@ strong {
 
 .cover-meta td.value {
     font-weight: bold;
-    color: #f4f5f7;
+    color: #14161a;
 }
 
 .cover-severity-grid {
@@ -164,8 +165,8 @@ strong {
     display: flex;
     justify-content: space-between;
     font-size: 8.5pt;
-    color: #868b94;
-    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    color: #6b7078;
+    border-top: 1px solid #e6e7ea;
     padding-top: 10px;
 }
 
