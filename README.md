@@ -47,12 +47,21 @@ cyberlens scan https://example.com \
 | `secrets` | Known secret patterns (Stripe/AWS/Google keys, PEM keys) leaked in responses, stack traces, internal route leakage in error messages |
 | `websocket` | Socket.IO handshake without auth, CORS wildcard, client-script version disclosure |
 | `storage` | localStorage/sessionStorage holding tokens or secrets, session cookies readable via `document.cookie`, mixed content — requires `playwright install chromium` |
+| `crawler` | Follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — feeds `xss` and the endpoint-based scanners instead of relying only on a fixed path list |
+| `clickjacking` | Actively embeds the target in a real iframe and confirms whether it renders, instead of only checking header presence — requires `playwright install chromium` |
+| `xss` | Injects a script payload into every discovered GET query parameter / GET form field and confirms **actual execution** in headless Chromium (not just string reflection) — requires `playwright install chromium` |
 
-**Out of scope for this version:** active injection fuzzing (SQLi/NoSQLi/SSTI/XSS
-payload testing), IDOR/mass-assignment probing, and business-logic-specific checks.
-These need a much heavier active-testing engine and are natural candidates for a future
-module; everything above is deliberately passive/structural so it's safe to run broadly
-without risking the target's data or availability.
+**Safety boundary — GET only, no form submission.** `xss` only tests GET-based inputs:
+GET requests are conventionally side-effect-free per HTTP semantics. POST forms found by
+`crawler` are listed (method, action, fields) in its summary finding but are **never**
+auto-submitted — doing so could trigger real actions (account changes, payments,
+deletions) on a live target, which no automated scanner should risk without a human
+reviewing what each form actually does first.
+
+**Still out of scope:** SQLi/NoSQLi/SSTI payload testing, IDOR/mass-assignment probing,
+CSRF testing, and POST-form submission — these need either a much heavier active-testing
+engine or a human decision about which forms are safe to submit, and are natural
+candidates for a future, explicitly opt-in module.
 
 ## Architecture
 
@@ -72,11 +81,18 @@ src/cyberlens/
     └── generator.py                 # Renders PDF/HTML/JSON via WeasyPrint
 ```
 
-Scanners run in three staged batches so `discovery` can populate found endpoints before
-`jwt`/`secrets`/`websocket` target them: `(recon, headers, tls, storage)` →
-`(discovery)` → `(jwt, secrets, websocket)`. A scanner that raises is caught by the
-engine and recorded as a non-fatal `ScanResult.errors` entry instead of aborting the scan
-— this is how a missing Playwright browser install degrades gracefully for `storage`.
+Scanners run in three staged batches so `discovery`/`crawler` can populate found
+endpoints/pages/forms before the scanners that target them run:
+`(recon, headers, tls, storage, clickjacking)` → `(discovery, crawler)` →
+`(jwt, secrets, websocket, xss)`. A scanner that raises is caught by the engine and
+recorded as a non-fatal `ScanResult.errors` entry instead of aborting the scan — this is
+how a missing Playwright browser install degrades gracefully for `storage`/`clickjacking`/
+`xss`.
+
+An engine-level preflight request also runs before any scanner: a TLS certificate
+verification failure (hostname mismatch, self-signed, expired chain) becomes a real
+Finding instead of causing every scanner's own request to silently fail, and the scan
+continues over an unverified connection so other checks still produce real data.
 
 ## Testing
 
