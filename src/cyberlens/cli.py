@@ -65,6 +65,14 @@ def scan(
         "-m",
         help=f"Comma-separated scanner modules to run (default: all). Available: {', '.join(ALL_SCANNERS)}",
     ),
+    full: bool = typer.Option(
+        False,
+        "--full",
+        help="Run every scanner module with active POST-form testing enabled — "
+        "equivalent to omitting --modules and passing --active-forms. The active-forms "
+        "disclaimer/confirmation still applies (use --confirm-active-forms to skip it "
+        "non-interactively). Cannot be combined with --modules.",
+    ),
     timeout: float = typer.Option(10.0, "--timeout", help="Per-request timeout in seconds."),
     confirm_authorized: bool = typer.Option(
         False,
@@ -96,6 +104,14 @@ def scan(
     ),
 ) -> None:
     """Scan TARGET and write a security report to OUTPUT."""
+    if full and modules:
+        console.print(
+            "[red]--full already runs every module; drop --modules or remove --full.[/red]"
+        )
+        raise typer.Exit(code=1)
+    if full:
+        active_forms = True
+
     console.print(_DISCLAIMER)
 
     if not confirm_authorized:

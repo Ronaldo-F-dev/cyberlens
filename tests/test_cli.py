@@ -126,6 +126,69 @@ def test_scan_rejects_unknown_module(monkeypatch):
     assert "Unknown module" in result.output
 
 
+def test_full_runs_every_module_with_active_forms(tmp_path, monkeypatch):
+    captured = {}
+
+    async def _capturing_run_scan(target, modules=None, timeout=10.0, active_forms=False):
+        captured["modules"] = modules
+        captured["active_forms"] = active_forms
+        return _fake_scan_result()
+
+    monkeypatch.setattr(cli_module, "run_scan", _capturing_run_scan)
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--confirm-active-forms",
+            "--full",
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["modules"] is None
+    assert captured["active_forms"] is True
+
+
+def test_full_still_requires_active_forms_confirmation(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--full"],
+        input="n\n",
+    )
+
+    assert result.exit_code == 1
+    assert "Aborting: active form testing not confirmed" in result.output
+
+
+def test_full_rejects_combination_with_modules(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--full",
+            "--modules",
+            "headers",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "--full already runs every module" in result.output
+
+
 def test_scan_rejects_unknown_language(monkeypatch):
     monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
 

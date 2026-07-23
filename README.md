@@ -80,6 +80,10 @@ cyberlens scan https://example.com \
 # Opt into active POST-form testing (SQL/NoSQL/SSTI/command/LDAP injection) —
 # a second, distinct confirmation is required since this submits real POST requests
 cyberlens scan https://example.com --active-forms
+
+# Run every module with active-forms testing in one go (equivalent to omitting
+# --modules and passing --active-forms) — the active-forms confirmation still applies
+cyberlens scan https://example.com --full --confirm-authorized --confirm-active-forms
 ```
 
 ### Scanning a local project instead of a live URL
