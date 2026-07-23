@@ -11,6 +11,7 @@ import httpx
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.http_client import build_client
 from cyberlens.core.models import Finding, ScanResult
+from cyberlens.scanners.account_creation import AccountCreationScanner
 from cyberlens.scanners.base import BaseScanner, ScanContext
 from cyberlens.scanners.clickjacking import ClickjackingScanner
 from cyberlens.scanners.command_injection import CommandInjectionScanner
@@ -62,6 +63,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "xxe": XXEScanner,
     "dns_hardening": DNSHardeningScanner,
     "param_fuzzing": ParamFuzzingScanner,
+    "account_creation": AccountCreationScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
@@ -95,6 +97,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "ldap_injection",
         "xxe",
         "param_fuzzing",
+        "account_creation",
     ),
 )
 
