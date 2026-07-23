@@ -81,6 +81,86 @@ def install_browsers(
     console.print("[bold green]Done.[/bold green]")
 
 
+@app.command("inspect")
+def inspect_page(
+    url: str = typer.Argument(..., help="URL to render and inspect."),
+    output_dir: Path = typer.Option(
+        Path("."), "--output-dir", "-o", help="Directory to write the rendered HTML/screenshot to."
+    ),
+) -> None:
+    """Render URL in headless Chromium exactly like the crawler does, and save the
+    resulting HTML + a full-page screenshot — a debugging aid for "why didn't CyberLens
+    find any forms/links on this page". Two common causes this can help confirm:
+
+    \b
+    - Shadow DOM: if inputs live inside a shadow root, they're invisible to the crawler's
+      HTML parsing (and to this command's automated check, for a *closed* shadow root —
+      those can only be confirmed manually, via Chrome DevTools > Elements > right-click
+      the field > Inspect, and looking for a "#shadow-root" node above it).
+    - Bot detection: some sites serve different content to an automated/headless browser
+      (checking navigator.webdriver, timing, etc.) than to a human's normal browser —
+      compare this command's screenshot against what you see in your own browser.
+    """
+    asyncio.run(_inspect_page(url, output_dir))
+
+
+async def _inspect_page(url: str, output_dir: Path) -> None:
+    from playwright.async_api import async_playwright
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    console.print(f"[bold green]Rendering {url}...[/bold green]")
+
+    async with async_playwright() as pw:
+        try:
+            browser = await pw.chromium.launch(headless=True)
+        except Exception as exc:
+            console.print(f"[red]Could not launch a Playwright browser: {exc}[/red]")
+            raise typer.Exit(code=1)
+
+        try:
+            context = await browser.new_context(ignore_https_errors=True)
+            page = await context.new_page()
+            try:
+                response = await page.goto(url, timeout=15_000, wait_until="load")
+            except Exception as exc:
+                console.print(f"[red]Navigation failed: {exc}[/red]")
+                raise typer.Exit(code=1)
+
+            try:
+                await page.wait_for_load_state("networkidle", timeout=5_000)
+            except Exception:
+                pass
+            await page.wait_for_timeout(1_500)
+
+            html = await page.content()
+            html_path = output_dir / "inspect.html"
+            html_path.write_text(html, encoding="utf-8")
+
+            screenshot_path = output_dir / "inspect.png"
+            await page.screenshot(path=str(screenshot_path), full_page=True)
+
+            input_count = await page.locator("input, textarea, select").count()
+            form_count = await page.locator("form").count()
+            open_shadow_hosts = await page.evaluate(
+                "() => [...document.querySelectorAll('*')].filter(el => el.shadowRoot).length"
+            )
+
+            console.print(f"HTTP status: {response.status if response else 'N/A'}")
+            console.print(f"<input>/<textarea>/<select> found in rendered DOM: {input_count}")
+            console.print(f"<form> tags found: {form_count}")
+            console.print(f"Elements with an open shadow root: {open_shadow_hosts}")
+            if open_shadow_hosts > 0:
+                console.print(
+                    "[yellow]This page uses Shadow DOM[/yellow] — content inside a shadow "
+                    "root is invisible to CyberLens's HTML-based form/link detection."
+                )
+            console.print(f"\nRendered HTML saved to: {html_path}")
+            console.print(f"Screenshot saved to: {screenshot_path}")
+        finally:
+            await browser.close()
+
+
 _DISCLAIMER = (
     "[bold red]CyberLens is a security scanning tool.[/bold red] Only scan targets you own or "
     "have explicit, documented authorization to test. Unauthorized scanning of third-party "

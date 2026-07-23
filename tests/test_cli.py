@@ -310,6 +310,28 @@ def test_install_browsers_reports_failure_exit_code(monkeypatch):
     assert "Browser download failed" in result.output
 
 
+def test_inspect_reports_browser_launch_failure(monkeypatch, tmp_path):
+    class _FailingChromium:
+        async def launch(self, headless=True):
+            raise RuntimeError("no browser installed")
+
+    class _FakePlaywrightCM:
+        chromium = _FailingChromium()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc_info):
+            return False
+
+    monkeypatch.setattr("playwright.async_api.async_playwright", lambda: _FakePlaywrightCM())
+
+    result = runner.invoke(app, ["inspect", "https://target.invalid", "--output-dir", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "Could not launch a Playwright browser" in result.output
+
+
 def test_bare_invocation_shows_command_list_instead_of_erroring():
     result = runner.invoke(app, [])
 

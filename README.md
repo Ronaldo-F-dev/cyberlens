@@ -113,6 +113,19 @@ cyberlens scan https://example.com --active-forms
 cyberlens scan https://example.com --full --confirm-authorized --confirm-active-forms
 ```
 
+### Debugging "why didn't it find any forms/links on this page"
+
+`cyberlens inspect <url>` renders a URL exactly like the crawler does (headless Chromium,
+same wait strategy) and saves the resulting HTML + a full-page screenshot, plus a quick
+summary (input/form counts, whether any element has an *open* shadow root — content
+inside one is invisible to HTML-based parsing and can only be confirmed manually via
+Chrome DevTools for a *closed* shadow root). Also useful for spotting bot-detection that
+serves different content to an automated browser than to a human's.
+
+```bash
+cyberlens inspect https://example.com/login --output-dir ./debug
+```
+
 ### Scanning a local project instead of a live URL
 
 `cyberlens scan-local` runs a separate set of checks directly against a project's source
