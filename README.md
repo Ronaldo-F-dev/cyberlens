@@ -57,6 +57,8 @@ cyberlens scan https://example.com --active-forms
 | `xss` | Injects a script payload into every discovered GET query parameter / GET form field and confirms **actual execution** in a real browser (not just string reflection) — requires Playwright |
 | `sqli` | Error-based (DB error signatures) and boolean-based blind (differential response) SQL injection testing on GET inputs always, POST form fields with `--active-forms` |
 | `csrf` | Flags discovered POST forms with no field that looks like an anti-CSRF token — passive, never submits anything |
+| `email_security` | SPF record present/not wide-open (`+all`), DMARC present and enforced (not `p=none`), best-effort DKIM check against common selector names |
+| `waf` | Detects a WAF/CDN in front of the target via response header/cookie signatures (Cloudflare, Akamai, Sucuri, Imperva, Fastly, ...) plus an active probe (does a malicious-looking request get blocked differently than a benign one?) — informational, not a vulnerability by itself |
 
 **Multi-browser testing.** `storage`/`clickjacking`/`xss` run their checks across every
 Playwright engine you have installed (Chromium/Firefox/WebKit), not just one. A protection
