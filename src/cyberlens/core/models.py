@@ -47,6 +47,12 @@ class Finding(BaseModel):
     scanner: str = Field(
         default="", description="Name of the scanner module that produced this finding"
     )
+    screenshot_base64: str | None = Field(
+        default=None,
+        description="PNG screenshot (base64-encoded) captured as visual proof, when a "
+        "browser-based check confirmed the finding (e.g. XSS execution, a successful "
+        "clickjacking iframe embed).",
+    )
 
 
 class PassedControl(BaseModel):
