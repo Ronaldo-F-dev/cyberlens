@@ -63,7 +63,6 @@ _MISSING_HEADER_CHECKS: list[tuple[str, str, str, str, str, str]] = [
 
 _PRESENT_HEADER_LABELS = {
     "strict-transport-security": "HSTS",
-    "x-content-type-options": "X-Content-Type-Options",
     "referrer-policy": "Referrer-Policy",
 }
 
@@ -115,10 +114,86 @@ class HeadersScanner(BaseScanner):
         self._check_x_powered_by(ctx, headers, output)
         self._check_deprecated_xss_protection(ctx, headers, output)
         self._check_clickjacking_protection(ctx, headers, output)
+        self._check_content_type_options(ctx, headers, output)
+        self._check_cache_control(ctx, response, output)
         self._check_cookies(ctx, response, output)
         await self._check_cors(ctx, output)
 
         return output
+
+    def _check_content_type_options(
+        self, ctx: ScanContext, headers: httpx.Headers, output: ScannerOutput
+    ) -> None:
+        value = headers.get("x-content-type-options", "").strip().lower()
+
+        if value == "nosniff":
+            output.passed_controls.append(
+                PassedControl(
+                    label="X-Content-Type-Options",
+                    detail=f"X-Content-Type-Options is present: {value}",
+                    scanner=self.name,
+                )
+            )
+            return
+
+        score = 5.3
+        output.findings.append(
+            Finding(
+                id="headers-missing-content-type-options",
+                title="Missing X-Content-Type-Options Header",
+                severity=_severity_for(score),
+                cvss_vector="AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
+                cvss_score=score,
+                cwe="CWE-693",
+                description="X-Content-Type-Options: nosniff is not set.",
+                evidence=f"GET {ctx.target} — X-Content-Type-Options: {value or '(absent)'}.",
+                impact="Browsers may MIME-sniff the response into an executable content type "
+                "(e.g. treating a user-uploaded file as HTML/JS) regardless of the declared "
+                "Content-Type, which can enable XSS via file upload or other content-injection "
+                "vectors.",
+                remediation="Add X-Content-Type-Options: nosniff to all responses.",
+                affected_endpoint=ctx.target,
+            )
+        )
+
+    def _check_cache_control(
+        self, ctx: ScanContext, response: httpx.Response, output: ScannerOutput
+    ) -> None:
+        if not response.headers.get_list("set-cookie"):
+            return  # no session/auth state on this response — caching guidance doesn't clearly apply
+
+        cache_control = response.headers.get("cache-control", "").lower()
+        if "no-store" in cache_control:
+            output.passed_controls.append(
+                PassedControl(
+                    label="Cache-Control on session-bearing response",
+                    detail=f"Cache-Control: {cache_control}",
+                    scanner=self.name,
+                )
+            )
+            return
+
+        score = 4.3
+        output.findings.append(
+            Finding(
+                id="headers-missing-cache-control-no-store",
+                title="Session-Bearing Response Missing Cache-Control: no-store",
+                severity=_severity_for(score),
+                cvss_vector="AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+                cvss_score=score,
+                cwe="CWE-525",
+                description="A response that sets a cookie does not send "
+                "Cache-Control: no-store.",
+                evidence=f"GET {ctx.target} — Cache-Control: {cache_control or '(absent)'}, "
+                "response also sets a cookie.",
+                impact="Shared caches, proxies, or the browser's disk cache may store a "
+                "response containing session-bound content, potentially exposing it to other "
+                "users of the same cache or to later inspection of browser history/disk cache.",
+                remediation="Add Cache-Control: no-store (or at minimum private, no-cache) to "
+                "any response that sets or depends on session/authentication cookies.",
+                affected_endpoint=ctx.target,
+            )
+        )
 
     def _check_clickjacking_protection(
         self, ctx: ScanContext, headers: httpx.Headers, output: ScannerOutput
@@ -248,6 +323,57 @@ class HeadersScanner(BaseScanner):
                 PassedControl(
                     label="Secure cookies",
                     detail="All Set-Cookie headers include HttpOnly and Secure flags.",
+                    scanner=self.name,
+                )
+            )
+
+        self._check_samesite(ctx, set_cookie_headers, output)
+
+    def _check_samesite(
+        self, ctx: ScanContext, set_cookie_headers: list[str], output: ScannerOutput
+    ) -> None:
+        weak_cookies = []
+        for raw in set_cookie_headers:
+            cookie_name = raw.split("=", 1)[0]
+            samesite = None
+            for part in raw.split(";"):
+                part = part.strip()
+                if part.lower().startswith("samesite="):
+                    samesite = part.split("=", 1)[1].strip().lower()
+                    break
+
+            if samesite is None:
+                weak_cookies.append(f"{cookie_name} (no SameSite attribute)")
+            elif samesite == "none" and "secure" not in raw.lower():
+                weak_cookies.append(f"{cookie_name} (SameSite=None without Secure)")
+
+        if weak_cookies:
+            score = 4.3
+            output.findings.append(
+                Finding(
+                    id="headers-cookie-weak-samesite",
+                    title="Cookies With Missing or Weak SameSite Attribute",
+                    severity=_severity_for(score),
+                    cvss_vector="AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N",
+                    cvss_score=score,
+                    cwe="CWE-352",
+                    description="One or more cookies have no explicit SameSite attribute, or "
+                    "use SameSite=None without the Secure flag (a specification violation most "
+                    "browsers reject).",
+                    evidence="; ".join(weak_cookies),
+                    impact="Without an explicit, strict SameSite value, a cookie is more likely "
+                    "to be sent on cross-site requests, weakening CSRF defenses in depth.",
+                    remediation="Set SameSite=Lax or SameSite=Strict on session/auth cookies "
+                    "unless cross-site delivery is specifically required, in which case "
+                    "SameSite=None must be paired with Secure.",
+                    affected_endpoint=ctx.target,
+                )
+            )
+        else:
+            output.passed_controls.append(
+                PassedControl(
+                    label="Cookie SameSite",
+                    detail="All Set-Cookie headers set an explicit, valid SameSite attribute.",
                     scanner=self.name,
                 )
             )

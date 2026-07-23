@@ -77,6 +77,110 @@ async def test_invalid_xfo_value_still_flagged(http_client):
 
 
 @respx.mock
+async def test_missing_content_type_options_flagged(http_client):
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert any(f.id == "headers-missing-content-type-options" for f in output.findings)
+
+
+@respx.mock
+async def test_present_content_type_options_passes(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers={"x-content-type-options": "nosniff"})
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert not any(f.id == "headers-missing-content-type-options" for f in output.findings)
+    assert any(c.label == "X-Content-Type-Options" for c in output.passed_controls)
+
+
+@respx.mock
+async def test_cache_control_no_store_missing_on_session_response_flagged(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", "session=abc123; Path=/")])
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert any(f.id == "headers-missing-cache-control-no-store" for f in output.findings)
+
+
+@respx.mock
+async def test_cache_control_no_store_present_passes(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(
+            200,
+            headers=[("set-cookie", "session=abc123; Path=/"), ("cache-control", "no-store")],
+        )
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert not any(f.id == "headers-missing-cache-control-no-store" for f in output.findings)
+    assert any(c.label == "Cache-Control on session-bearing response" for c in output.passed_controls)
+
+
+@respx.mock
+async def test_no_cookie_skips_cache_control_check(http_client):
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert not any(f.id == "headers-missing-cache-control-no-store" for f in output.findings)
+    assert not any(c.label == "Cache-Control on session-bearing response" for c in output.passed_controls)
+
+
+@respx.mock
+async def test_cookie_missing_samesite_flagged(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", "session=abc123; Path=/; HttpOnly; Secure")])
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert any(f.id == "headers-cookie-weak-samesite" for f in output.findings)
+
+
+@respx.mock
+async def test_cookie_samesite_none_without_secure_flagged(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(
+            200, headers=[("set-cookie", "session=abc123; Path=/; HttpOnly; SameSite=None")]
+        )
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert any(f.id == "headers-cookie-weak-samesite" for f in output.findings)
+
+
+@respx.mock
+async def test_cookie_strict_samesite_passes(http_client):
+    respx.get("https://target.test/").mock(
+        return_value=Response(
+            200,
+            headers=[("set-cookie", "session=abc123; Path=/; HttpOnly; Secure; SameSite=Strict")],
+        )
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await HeadersScanner().run(ctx)
+
+    assert not any(f.id == "headers-cookie-weak-samesite" for f in output.findings)
+    assert any(c.label == "Cookie SameSite" for c in output.passed_controls)
+
+
+@respx.mock
 async def test_x_powered_by_flagged(http_client):
     respx.get("https://target.test/").mock(
         return_value=Response(200, headers={"x-powered-by": "Express"})
