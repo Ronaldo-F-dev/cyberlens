@@ -13,6 +13,7 @@ from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
 _WEAK_PROTOCOLS = {"SSLv2", "SSLv3", "TLSv1", "TLSv1.1"}
 _EXPIRY_WARNING_DAYS = 30
+_WEAK_CIPHER_MARKERS = ("RC4", "DES", "3DES", "NULL", "EXPORT", "MD5", "ANON", "IDEA")
 
 
 class TLSScanner(BaseScanner):
@@ -89,6 +90,19 @@ class TLSScanner(BaseScanner):
                 )
             )
 
+        cipher_finding = _check_weak_cipher(info["cipher"], ctx.target)
+        if cipher_finding:
+            output.findings.append(cipher_finding)
+        else:
+            output.passed_controls.append(
+                PassedControl(
+                    label="TLS cipher strength",
+                    detail=f"Negotiated cipher {info['cipher']} does not match any known-weak "
+                    "cipher marker.",
+                    scanner=self.name,
+                )
+            )
+
         return output
 
 
@@ -149,5 +163,42 @@ def _check_expiry(not_after: datetime.datetime | None, target: str) -> Finding |
         "to click through security prompts; upcoming expiry risks an unplanned outage.",
         remediation="Renew the certificate and automate renewal (e.g. via ACME/Let's Encrypt) "
         "well ahead of expiry.",
+        affected_endpoint=target,
+    )
+
+
+def _check_weak_cipher(cipher_name: str, target: str) -> Finding | None:
+    """Flag the negotiated cipher if its name matches a known-weak algorithm.
+
+    This only inspects what a *modern* default TLS client actually
+    negotiated — it does not attempt to force a weak cipher to test
+    whether the server would still accept one, since current OpenSSL
+    builds have dropped RC4/DES/3DES support entirely (can't even be
+    offered in a ClientHello from this environment). That makes this a
+    best-effort check: it will only ever fire against a server so
+    misconfigured that it steers even a modern client onto a weak
+    cipher, not a server that merely *tolerates* weak ciphers from
+    legacy clients.
+    """
+    upper = cipher_name.upper()
+    marker = next((m for m in _WEAK_CIPHER_MARKERS if m in upper), None)
+    if marker is None:
+        return None
+
+    score = 7.4
+    return Finding(
+        id="tls-weak-cipher",
+        title=f"Weak TLS Cipher Negotiated ({cipher_name})",
+        severity=severity_from_score(score),
+        cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+        cvss_score=score,
+        cwe="CWE-327",
+        description=f"The server negotiated {cipher_name}, which contains the known-weak "
+        f"marker '{marker}'.",
+        evidence=f"Negotiated cipher: {cipher_name}",
+        impact="Weak ciphers are vulnerable to known cryptographic attacks that can recover "
+        "plaintext or forge traffic.",
+        remediation="Configure the server's cipher suite list to only offer strong, modern "
+        "ciphers (AEAD suites such as AES-GCM/ChaCha20-Poly1305) and disable legacy ones.",
         affected_endpoint=target,
     )
