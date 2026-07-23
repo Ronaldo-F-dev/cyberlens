@@ -22,6 +22,26 @@ pip install -e ".[dev]"
 playwright install chromium firefox webkit
 ```
 
+### AI executive summary (optional)
+
+The executive summary section of the report can be written by an LLM instead of the
+static template paragraph. Set at least one of these environment variables (e.g. in a
+local `.env` file — see `.env.example`; never commit real keys):
+
+```bash
+OPENROUTER_API_KEY=...          # your own OpenRouter key — tried first
+OPENROUTER_API_KEY_1=...        # fallback key 1 (optional)
+OPENROUTER_API_KEY_2=...        # fallback key 2 (optional)
+VERCEL_AI_GATEWAY_API_KEY=...   # fallback service (optional)
+```
+
+Each configured OpenRouter key is tried across three free models
+(`poolside/laguna-s-2.1:free`, `poolside/laguna-xs-2.1:free`, `openai/gpt-oss-20b:free`)
+before moving to the next key, then to Vercel AI Gateway. If every attempt fails (or no
+key is set), the report falls back to the deterministic static summary — a scan never
+fails because of this. Disable it entirely with `--no-ai-summary` if you'd rather not
+send the target/finding titles to a third-party API.
+
 ## Usage
 
 ```bash
@@ -98,6 +118,7 @@ src/cyberlens/
 │   ├── patterns.py            # Shared secret-pattern list
 │   ├── candidates.py           # Shared GET/POST testable-input discovery (xss, sqli)
 │   ├── browsers.py              # Multi-engine Playwright runner + cross-browser merge (storage, xss, clickjacking)
+│   ├── ai_summary.py             # LLM executive-summary generation with provider/model fallback
 │   ├── http_client.py            # Shared httpx.AsyncClient config
 │   └── engine.py                # Orchestrates scanners, stamps scanner names, builds ScanResult
 ├── scanners/                # One module per check category (see table above)

@@ -17,6 +17,7 @@ dist/
 # API keys / secrets — never committed. See README for the expected variable names.
 .env
 .env.*
+!.env.example
 
 # Reference material used to scope this project: a confidential third-party
 # pentest report and product-vision notes. Intentionally kept out of version
