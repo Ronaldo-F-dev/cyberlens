@@ -38,7 +38,7 @@ from cyberlens.core.form_interaction import field_selector, find_submit_control,
 from cyberlens.core.patterns import SENSITIVE_STORAGE_KEY_MARKERS
 from cyberlens.scanners.base import ScanContext
 
-_NAV_TIMEOUT_MS = 15_000
+_NAV_TIMEOUT_MS = 25_000
 _ACTION_TIMEOUT_MS = 3_000
 _SUBMIT_SETTLE_TIMEOUT_MS = 5_000
 _MIN_TOKEN_LENGTH = 20

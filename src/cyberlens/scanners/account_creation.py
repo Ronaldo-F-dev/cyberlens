@@ -40,7 +40,7 @@ from cyberlens.core.models import Finding, PassedControl
 from cyberlens.core.patterns import mask
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
-_NAV_TIMEOUT_MS = 15_000
+_NAV_TIMEOUT_MS = 25_000
 _ACTION_TIMEOUT_MS = 3_000
 _SUBMIT_SETTLE_TIMEOUT_MS = 5_000
 

@@ -29,7 +29,7 @@ from cyberlens.core.models import Finding, PassedControl
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
 _MAX_CANDIDATES = 15
-_NAV_TIMEOUT_MS = 10_000
+_NAV_TIMEOUT_MS = 20_000
 _PAYLOAD_TEMPLATE = '"><img src=x onerror="window.{marker}=1">'
 
 

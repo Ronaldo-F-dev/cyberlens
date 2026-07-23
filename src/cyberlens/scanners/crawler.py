@@ -33,7 +33,7 @@ from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
 MAX_PAGES = 25
 MAX_DEPTH = 3
-_NAV_TIMEOUT_MS = 15_000
+_NAV_TIMEOUT_MS = 25_000
 _RENDER_SETTLE_TIMEOUT_MS = 5_000
 _RENDER_SETTLE_FIXED_WAIT_MS = 1_500
 

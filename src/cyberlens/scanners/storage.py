@@ -15,7 +15,7 @@ from cyberlens.core.models import Finding, PassedControl
 from cyberlens.core.patterns import SECRET_PATTERNS, SENSITIVE_STORAGE_KEY_MARKERS, mask
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
-_NAV_TIMEOUT_MS = 15_000
+_NAV_TIMEOUT_MS = 25_000
 
 
 class StorageScanner(BaseScanner):

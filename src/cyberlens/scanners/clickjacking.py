@@ -19,7 +19,7 @@ from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
-_NAV_TIMEOUT_MS = 15_000
+_NAV_TIMEOUT_MS = 25_000
 _FRAME_SETTLE_MS = 1500
 
 
