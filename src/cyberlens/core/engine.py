@@ -18,6 +18,7 @@ from cyberlens.scanners.csrf import CSRFScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
 from cyberlens.scanners.email_security import EmailSecurityScanner
 from cyberlens.scanners.headers import HeadersScanner
+from cyberlens.scanners.infra_exposure import InfraExposureScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
@@ -44,6 +45,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "csrf": CSRFScanner,
     "email_security": EmailSecurityScanner,
     "waf": WAFScanner,
+    "infra_exposure": InfraExposureScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
@@ -51,7 +53,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
 # `ctx.discovered_pages`, and `ctx.discovered_forms` before the scanners that
 # target those (jwt/secrets/websocket/xss) run.
 _STAGES: tuple[tuple[str, ...], ...] = (
-    ("recon", "headers", "tls", "storage", "clickjacking", "email_security", "waf"),
+    ("recon", "headers", "tls", "storage", "clickjacking", "email_security", "waf", "infra_exposure"),
     ("discovery", "crawler"),
     ("jwt", "secrets", "websocket", "xss", "sqli", "csrf"),
 )
