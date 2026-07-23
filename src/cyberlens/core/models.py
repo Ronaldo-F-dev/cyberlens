@@ -71,6 +71,13 @@ class DiscoveredForm(BaseModel):
     action: str
     method: str = "get"
     fields: list[FormField] = Field(default_factory=list)
+    inferred: bool = Field(
+        default=False,
+        description="True if this form was reconstructed from loose <input> elements with "
+        "no wrapping <form> tag (common in JS single-page apps that submit via a fetch/XHR "
+        "call instead of a native form POST) — `action` is just the page URL, not the real "
+        "submission endpoint, which can't be known without executing the page's JavaScript.",
+    )
 
 
 class ScanResult(BaseModel):

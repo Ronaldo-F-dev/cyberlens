@@ -47,10 +47,21 @@ def get_testable_params(ctx: ScanContext) -> list[tuple[str, str]]:
 
 
 def post_testable_forms(ctx: ScanContext) -> list[DiscoveredForm]:
-    """Return POST forms eligible for active testing (empty unless opted in)."""
+    """Return POST forms eligible for active testing (empty unless opted in).
+
+    Excludes `inferred` forms (reconstructed from loose <input> elements with no
+    <form> wrapper — see crawler.py): their `action` is just the page's own URL,
+    not a real submission endpoint, so POSTing to it would hit the wrong target
+    (most likely the page itself) rather than whatever fetch/XHR call the page's
+    JS actually makes on submit.
+    """
     if not ctx.active_forms:
         return []
-    return [form for form in ctx.discovered_forms if form.method == "post" and form.fields]
+    return [
+        form
+        for form in ctx.discovered_forms
+        if form.method == "post" and form.fields and not form.inferred
+    ]
 
 
 def inject_param(url: str, name: str, value: str) -> str:

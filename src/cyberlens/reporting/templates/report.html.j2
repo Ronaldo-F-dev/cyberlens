@@ -121,7 +121,7 @@
         {% for form in result.discovered_forms %}
         <tr>
             <td>{{ form.page_url }}</td>
-            <td>{{ form.action }}</td>
+            <td>{{ form.action }}{% if form.inferred %} <em>({{ t.form_inferred }})</em>{% endif %}</td>
             <td>{{ form.method|upper }}</td>
             <td>{{ form.fields|map(attribute='name')|join(', ') }}</td>
         </tr>

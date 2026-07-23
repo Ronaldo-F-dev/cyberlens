@@ -65,6 +65,55 @@ def test_extract_forms_ignores_fields_without_a_name():
     assert forms == []
 
 
+def test_extract_infers_form_from_loose_password_input_without_form_tag():
+    """Common in JS SPAs: a login UI with no <form> element at all — the
+    button's onClick handler fires a fetch()/XHR call instead of a native
+    submit. The report should still surface this as a candidate form."""
+    html = """
+    <html><body>
+        <div class="login-box">
+            <input name="email" type="email" placeholder="Email">
+            <input name="password" type="password" placeholder="Password">
+            <button type="button">Se connecter</button>
+        </div>
+    </body></html>
+    """
+    _, forms = _extract_links_and_forms(html, "https://target.test/login", "target.test")
+
+    assert len(forms) == 1
+    assert forms[0].inferred is True
+    assert forms[0].action == "https://target.test/login"
+    assert forms[0].method == "post"
+    field_names = {f.name for f in forms[0].fields}
+    assert field_names == {"email", "password"}
+
+
+def test_extract_ignores_single_loose_text_input_without_password():
+    """A single loose text input (e.g. a newsletter box or search field) is
+    not enough signal to call it a login/register form — avoid false
+    positives that would make every page with a search box look like one."""
+    html = '<html><body><input name="q" type="text"></body></html>'
+    _, forms = _extract_links_and_forms(html, "https://target.test/", "target.test")
+
+    assert forms == []
+
+
+def test_extract_prefers_real_form_fields_over_loose_duplicates():
+    """Inputs already inside a <form> must not also be counted as loose/inferred."""
+    html = """
+    <html><body>
+        <form method="post" action="/login">
+            <input name="email" type="email">
+            <input name="password" type="password">
+        </form>
+    </body></html>
+    """
+    _, forms = _extract_links_and_forms(html, "https://target.test/", "target.test")
+
+    assert len(forms) == 1
+    assert forms[0].inferred is False
+
+
 def test_extract_links_and_forms_sees_client_rendered_content():
     """The whole point of rendering with a browser: content a JS framework
     injects into the DOM after load must be visible too, same as content

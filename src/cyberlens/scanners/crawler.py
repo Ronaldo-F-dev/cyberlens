@@ -178,4 +178,45 @@ def _extract_links_and_forms(
             continue
         forms.append(DiscoveredForm(page_url=page_url, action=action, method=method, fields=fields))
 
+    inferred = _extract_inferred_form(soup, page_url)
+    if inferred is not None:
+        forms.append(inferred)
+
     return links, forms
+
+
+_MEANINGFUL_INPUT_TYPES = frozenset(
+    {"text", "email", "password", "tel", "number", "search", "url", "checkbox", "radio"}
+)
+
+
+def _extract_inferred_form(soup: BeautifulSoup, page_url: str) -> DiscoveredForm | None:
+    """Reconstruct a "form" from <input>/<textarea>/<select> elements that
+    aren't wrapped in any <form> tag.
+
+    Many JS single-page apps build login/register/contact UIs this way,
+    submitting via a fetch/XHR call on a button click instead of a native
+    form POST — a naive `soup.find_all("form")` finds nothing on such a
+    page even though a human sees a login form right there. The real
+    submission endpoint can't be known without executing the page's JS, so
+    this is marked `inferred=True` with `action` set to the page's own URL
+    as a placeholder, not a claim about where it actually submits.
+    """
+    fields = []
+    for field_tag in soup.find_all(["input", "textarea", "select"]):
+        if field_tag.find_parent("form") is not None:
+            continue
+        if not field_tag.get("name"):
+            continue
+        field_type = field_tag.get("type", "text").lower()
+        if field_tag.name == "input" and field_type not in _MEANINGFUL_INPUT_TYPES:
+            continue
+        fields.append(FormField(name=field_tag["name"], type=field_type))
+
+    has_password = any(f.type == "password" for f in fields)
+    if not fields or (len(fields) < 2 and not has_password):
+        return None
+
+    return DiscoveredForm(
+        page_url=page_url, action=page_url, method="post", fields=fields, inferred=True
+    )

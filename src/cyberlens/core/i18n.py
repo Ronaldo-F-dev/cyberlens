@@ -54,6 +54,7 @@ _STRINGS: dict[str, dict] = {
         "form_action": "Action",
         "form_method": "Method",
         "form_fields": "Fields",
+        "form_inferred": "inferred — no <form> tag, real endpoint unknown",
         "methodology_phase": "Phase",
         "methodology_checks": "Checks performed",
         "methodology_rows": [
@@ -145,6 +146,7 @@ _STRINGS: dict[str, dict] = {
         "form_action": "Action",
         "form_method": "Méthode",
         "form_fields": "Champs",
+        "form_inferred": "inféré — pas de balise <form>, endpoint réel inconnu",
         "methodology_phase": "Phase",
         "methodology_checks": "Vérifications effectuées",
         "methodology_rows": [
