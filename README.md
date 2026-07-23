@@ -16,9 +16,10 @@ remediation, passed controls, and prioritized recommendations.
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-# Optional: only needed for the `storage` module (localStorage/sessionStorage/
-# mixed-content checks), which requires a real browser.
-playwright install chromium
+# Optional: needed for the browser-based modules (storage, clickjacking, xss).
+# Chromium alone is enough to run them; installing Firefox/WebKit too lets
+# them run across all three engines instead of just one (see below).
+playwright install chromium firefox webkit
 ```
 
 ## Usage
@@ -50,12 +51,24 @@ cyberlens scan https://example.com --active-forms
 | `jwt` | JWT `alg:none` / weak-secret acceptance, auth-endpoint rate-limit probing |
 | `secrets` | Known secret patterns (Stripe/AWS/Google keys, PEM keys) leaked in responses, stack traces, internal route leakage in error messages |
 | `websocket` | Socket.IO handshake without auth, CORS wildcard, client-script version disclosure |
-| `storage` | localStorage/sessionStorage holding tokens or secrets, session cookies readable via `document.cookie`, mixed content — requires `playwright install chromium` |
+| `storage` | localStorage/sessionStorage holding tokens or secrets, session cookies readable via `document.cookie`, mixed content — requires Playwright |
 | `crawler` | Follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — feeds `xss` and the endpoint-based scanners instead of relying only on a fixed path list |
-| `clickjacking` | Actively embeds the target in a real iframe and confirms whether it renders, instead of only checking header presence — requires `playwright install chromium` |
-| `xss` | Injects a script payload into every discovered GET query parameter / GET form field and confirms **actual execution** in headless Chromium (not just string reflection) — requires `playwright install chromium` |
+| `clickjacking` | Actively embeds the target in a real iframe and confirms whether it renders, instead of only checking header presence — requires Playwright |
+| `xss` | Injects a script payload into every discovered GET query parameter / GET form field and confirms **actual execution** in a real browser (not just string reflection) — requires Playwright |
 | `sqli` | Error-based (DB error signatures) and boolean-based blind (differential response) SQL injection testing on GET inputs always, POST form fields with `--active-forms` |
 | `csrf` | Flags discovered POST forms with no field that looks like an anti-CSRF token — passive, never submits anything |
+
+**Multi-browser testing.** `storage`/`clickjacking`/`xss` run their checks across every
+Playwright engine you have installed (Chromium/Firefox/WebKit), not just one. A protection
+that only one engine enforces — e.g. clickjacking blocked in Chromium but not Firefox — is
+a real, distinct finding a single-engine scan would miss; results are merged so the same
+vulnerability isn't reported once per engine, but a finding confirmed on only *some*
+engines is flagged `(Inconsistent Across Browsers)` rather than silently deduplicated
+away. Only Chromium is required — engines that aren't installed are skipped.
+
+**Screenshots as evidence.** When a browser-based check confirms a finding (XSS execution,
+a successful clickjacking iframe embed), a PNG screenshot is captured and embedded
+directly in the PDF/HTML report as visual proof, alongside the usual text evidence.
 
 **Safety boundary — GET is always safe to test, POST requires `--active-forms`.**
 GET requests are conventionally side-effect-free per HTTP semantics, so `xss` and `sqli`
@@ -82,6 +95,7 @@ src/cyberlens/
 │   ├── cvss.py               # CVSS v3.1 base-score calculator
 │   ├── patterns.py            # Shared secret-pattern list
 │   ├── candidates.py           # Shared GET/POST testable-input discovery (xss, sqli)
+│   ├── browsers.py              # Multi-engine Playwright runner + cross-browser merge (storage, xss, clickjacking)
 │   ├── http_client.py            # Shared httpx.AsyncClient config
 │   └── engine.py                # Orchestrates scanners, stamps scanner names, builds ScanResult
 ├── scanners/                # One module per check category (see table above)
@@ -96,8 +110,9 @@ endpoints/pages/forms before the scanners that target them run:
 `(recon, headers, tls, storage, clickjacking)` → `(discovery, crawler)` →
 `(jwt, secrets, websocket, xss, sqli, csrf)`. A scanner that raises is caught by the
 engine and recorded as a non-fatal `ScanResult.errors` entry instead of aborting the scan
-— this is how a missing Playwright browser install degrades gracefully for
-`storage`/`clickjacking`/`xss`.
+— this is how having *no* Playwright browser installed at all degrades gracefully for
+`storage`/`clickjacking`/`xss` (any subset of Chromium/Firefox/WebKit being installed is
+enough to run them; see `core/browsers.py`).
 
 An engine-level preflight request also runs before any scanner: a TLS certificate
 verification failure (hostname mismatch, self-signed, expired chain) becomes a real
