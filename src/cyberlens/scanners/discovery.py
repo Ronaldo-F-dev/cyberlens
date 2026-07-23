@@ -3,11 +3,20 @@
 Any endpoints this scanner confirms are fed into `ctx.discovered_endpoints` so
 downstream scanners (jwt_auth, secrets, websocket) can target them directly
 instead of guessing.
+
+Many SPAs (React/Vue/Next.js) route every unknown path to the same shell page
+with HTTP 200 instead of a real 404 ("soft 404"). A naive `status == 200`
+check would then flag every sensitive path as "exposed". To avoid that, a
+baseline request to a random, definitely-nonexistent path is fetched first;
+a sensitive path only counts as genuinely present if its response actually
+differs from that baseline (or the baseline itself was a real 404/40x).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import uuid
 from urllib.parse import urljoin
 
 import httpx
@@ -16,24 +25,27 @@ from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
-# path -> (severity score, title, description)
-_SENSITIVE_PATHS: list[tuple[str, float, str, str]] = [
-    ("/docs", 7.5, "API Documentation Exposed", "Interactive API documentation (Swagger UI/Redoc) is publicly reachable."),
-    ("/swagger", 7.5, "Swagger Specification Exposed", "The raw Swagger/OpenAPI specification is publicly reachable."),
-    ("/swagger.json", 7.5, "Swagger Specification Exposed", "The raw Swagger/OpenAPI specification is publicly reachable."),
-    ("/openapi.json", 7.5, "OpenAPI Specification Exposed", "The raw OpenAPI specification is publicly reachable."),
-    ("/.env", 9.1, "Environment File Exposed", "A .env file (often containing secrets/credentials) is publicly reachable."),
-    ("/.git/config", 7.5, "Git Repository Metadata Exposed", "The .git directory is publicly reachable, potentially allowing source code reconstruction."),
-    ("/admin", 4.3, "Admin Interface Reachable", "An administrative interface path responds without requiring authentication to be discovered."),
-    ("/health", 2.0, "Health Check Endpoint Exposed", "A /health endpoint is publicly reachable and may leak server state/timing information."),
-    ("/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code."),
-    ("/static/js/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code."),
-    ("/bundle.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code."),
+# path -> (severity score, title, description, optional content marker substrings)
+# When markers are given, the response body (lowercased) must contain at
+# least one of them in addition to passing the soft-404 baseline check —
+# extra protection against SPA shells that happen to differ slightly
+# between routes without actually serving the sensitive content.
+_SENSITIVE_PATHS: list[tuple[str, float, str, str, tuple[str, ...] | None]] = [
+    ("/docs", 7.5, "API Documentation Exposed", "Interactive API documentation (Swagger UI/Redoc) is publicly reachable.", ("swagger", "redoc", "openapi")),
+    ("/swagger", 7.5, "Swagger Specification Exposed", "The raw Swagger/OpenAPI specification is publicly reachable.", ("swagger", "redoc", "openapi")),
+    ("/.env", 9.1, "Environment File Exposed", "A .env file (often containing secrets/credentials) is publicly reachable.", None),
+    ("/.git/config", 7.5, "Git Repository Metadata Exposed", "The .git directory is publicly reachable, potentially allowing source code reconstruction.", ("[core]", "repositoryformatversion")),
+    ("/admin", 4.3, "Admin Interface Reachable", "An administrative interface path responds without requiring authentication to be discovered.", None),
+    ("/health", 2.0, "Health Check Endpoint Exposed", "A /health endpoint is publicly reachable and may leak server state/timing information.", None),
+    ("/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code.", ('"sources"',)),
+    ("/static/js/main.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code.", ('"sources"',)),
+    ("/bundle.js.map", 5.3, "JavaScript Source Map Exposed", "A source map file is publicly reachable, allowing reconstruction of original (pre-bundled) source code.", ('"sources"',)),
 ]
 
 _OPENAPI_PATHS = ("/openapi.json", "/swagger.json", "/swagger/v1/swagger.json", "/api-docs")
 _GRAPHQL_PATHS = ("/graphql", "/api/graphql", "/graphql/console")
 _INTROSPECTION_QUERY = {"query": "query { __schema { types { name } } }"}
+_LENGTH_TOLERANCE_BYTES = 32
 
 
 class DiscoveryScanner(BaseScanner):
@@ -41,11 +53,12 @@ class DiscoveryScanner(BaseScanner):
 
     async def run(self, ctx: ScanContext) -> ScannerOutput:
         output = ScannerOutput()
+        baseline = await self._fetch_soft_404_baseline(ctx)
 
-        for path, score, title, description in _SENSITIVE_PATHS:
+        for path, score, title, description, markers in _SENSITIVE_PATHS:
             url = urljoin(ctx.target, path)
-            reachable = await _is_reachable(ctx.client, url)
-            if reachable:
+            response = await self._probe_genuine_response(ctx.client, url, baseline, markers)
+            if response is not None:
                 ctx.discovered_endpoints.add(path)
                 output.findings.append(
                     Finding(
@@ -56,7 +69,8 @@ class DiscoveryScanner(BaseScanner):
                         cvss_score=score,
                         cwe="CWE-200",
                         description=description,
-                        evidence=f"GET {url} returned HTTP 200.",
+                        evidence=f"GET {url} returned HTTP 200 with content distinct from the "
+                        "site's not-found response.",
                         impact="Exposes internal structure/configuration that helps an attacker "
                         "plan further attacks against the discovered surface.",
                         remediation=f"Restrict or remove public access to {path} in production "
@@ -160,6 +174,57 @@ class DiscoveryScanner(BaseScanner):
             )
             return
 
+    async def _fetch_soft_404_baseline(self, ctx: ScanContext) -> dict | None:
+        """Fetch a random, definitely-nonexistent path to learn what "not found" looks like.
+
+        Returns None if the baseline request itself fails outright (in which
+        case every path is judged on status code alone, same as before).
+        """
+        probe_path = f"/cyberlens-nonexistent-{uuid.uuid4().hex[:12]}"
+        try:
+            response = await ctx.client.get(urljoin(ctx.target, probe_path))
+        except httpx.HTTPError:
+            return None
+        return {
+            "status_code": response.status_code,
+            "length": len(response.content),
+            "hash": hashlib.sha256(response.content).hexdigest(),
+        }
+
+    async def _probe_genuine_response(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        baseline: dict | None,
+        markers: tuple[str, ...] | None,
+    ) -> httpx.Response | None:
+        """Return the response if `url` looks genuinely present, else None.
+
+        A path only counts as present if it returns HTTP 200 and — when the
+        target's baseline "not found" response is itself also a 200 (a soft
+        404/SPA shell) — its body is meaningfully different from that
+        baseline. If `markers` are given, at least one must appear in the
+        (lowercased) body too.
+        """
+        try:
+            response = await client.get(url)
+        except httpx.HTTPError:
+            return None
+        if response.status_code != 200:
+            return None
+
+        if baseline is not None and baseline["status_code"] == 200:
+            body_hash = hashlib.sha256(response.content).hexdigest()
+            if body_hash == baseline["hash"]:
+                return None
+            if abs(len(response.content) - baseline["length"]) < _LENGTH_TOLERANCE_BYTES:
+                return None
+
+        if markers and not any(marker in response.text.lower() for marker in markers):
+            return None
+
+        return response
+
     async def _check_trace_method(self, ctx: ScanContext, output: ScannerOutput) -> None:
         try:
             response = await ctx.client.request("TRACE", ctx.target)
@@ -193,11 +258,3 @@ class DiscoveryScanner(BaseScanner):
                     scanner=self.name,
                 )
             )
-
-
-async def _is_reachable(client: httpx.AsyncClient, url: str) -> bool:
-    try:
-        response = await client.get(url)
-    except httpx.HTTPError:
-        return False
-    return response.status_code == 200
