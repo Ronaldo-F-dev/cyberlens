@@ -25,10 +25,11 @@ _STRINGS: dict[str, dict] = {
         "section_1_title": "1. Executive Summary",
         "section_2_title": "2. Methodology",
         "section_3_title": "3. Technical Information",
-        "section_4_title": "4. Findings",
-        "section_5_title": "5. Passed Controls",
-        "section_6_title": "6. Prioritized Recommendations",
-        "section_7_title": "7. Conclusion",
+        "section_4_title": "4. Discovered Endpoints",
+        "section_5_title": "5. Findings",
+        "section_6_title": "6. Passed Controls",
+        "section_7_title": "7. Prioritized Recommendations",
+        "section_8_title": "8. Conclusion",
         "exec_summary_static": (
             "A security audit of <strong>{target}</strong> was performed on {date} using "
             "CyberLens. The scan identified {critical} critical, {high} high, {medium} medium "
@@ -37,13 +38,26 @@ _STRINGS: dict[str, dict] = {
         ),
         "exec_summary_highest": (
             "The highest severity identified is <strong>{severity}</strong>. Findings are "
-            "detailed in Section 4, ordered by severity, with remediation guidance for each."
+            "detailed in Section 5, ordered by severity, with remediation guidance for each."
         ),
         "exec_summary_no_findings": "No findings were identified by the modules run in this scan.",
         "ai_disclosure": (
             "Generated with AI assistance ({provider}) from this scan's own findings. Verify "
-            "against Section 4 before distribution."
+            "against Section 5 before distribution."
         ),
+        "endpoints_table_title": "Endpoints",
+        "endpoints_intro": "Every path/URL confirmed reachable during this scan.",
+        "no_endpoints_discovered": "No endpoints were confirmed reachable beyond the target itself.",
+        "endpoint_url": "URL",
+        "endpoint_method": "Method",
+        "forms_table_title": "Discovered Forms",
+        "forms_intro": "Forms found on the pages above (submitted only for GET forms, or POST "
+        "forms when --active-forms was enabled).",
+        "no_forms_discovered": "No forms were discovered on the crawled pages.",
+        "form_page": "Page",
+        "form_action": "Action",
+        "form_method": "Method",
+        "form_fields": "Fields",
         "methodology_phase": "Phase",
         "methodology_checks": "Checks performed",
         "methodology_rows": [
@@ -82,6 +96,7 @@ _STRINGS: dict[str, dict] = {
             "modules executed during this scan; a manual review is recommended to validate "
             "business-logic and authorization flows that automated scanning cannot fully cover."
         ),
+        "thank_you": "Thank you for using CyberLens.",
         "report_generated_on": "Report generated on: {date}",
         "severity_labels": {
             "CRITICAL": "CRITICAL",
@@ -104,10 +119,11 @@ _STRINGS: dict[str, dict] = {
         "section_1_title": "1. Résumé Exécutif",
         "section_2_title": "2. Méthodologie",
         "section_3_title": "3. Informations Techniques",
-        "section_4_title": "4. Constatations",
-        "section_5_title": "5. Points Positifs",
-        "section_6_title": "6. Recommandations Prioritaires",
-        "section_7_title": "7. Conclusion",
+        "section_4_title": "4. Endpoints Découverts",
+        "section_5_title": "5. Constatations",
+        "section_6_title": "6. Points Positifs",
+        "section_7_title": "7. Recommandations Prioritaires",
+        "section_8_title": "8. Conclusion",
         "exec_summary_static": (
             "Un audit de sécurité de <strong>{target}</strong> a été réalisé le {date} avec "
             "CyberLens. Le scan a identifié {critical} vulnérabilité(s) critique(s), {high} "
@@ -116,14 +132,27 @@ _STRINGS: dict[str, dict] = {
         ),
         "exec_summary_highest": (
             "La sévérité la plus élevée identifiée est <strong>{severity}</strong>. Les "
-            "détails sont présentés en section 4, classés par sévérité, avec les "
+            "détails sont présentés en section 5, classés par sévérité, avec les "
             "recommandations de remédiation associées."
         ),
         "exec_summary_no_findings": "Aucune vulnérabilité n'a été identifiée par les modules exécutés lors de ce scan.",
         "ai_disclosure": (
             "Généré avec l'assistance d'une IA ({provider}) à partir des résultats de ce scan. "
-            "À vérifier par rapport à la section 4 avant toute diffusion."
+            "À vérifier par rapport à la section 5 avant toute diffusion."
         ),
+        "endpoints_table_title": "Endpoints",
+        "endpoints_intro": "Chaque chemin/URL confirmé accessible durant ce scan.",
+        "no_endpoints_discovered": "Aucun endpoint confirmé accessible en dehors de la cible elle-même.",
+        "endpoint_url": "URL",
+        "endpoint_method": "Méthode",
+        "forms_table_title": "Formulaires Découverts",
+        "forms_intro": "Formulaires trouvés sur les pages ci-dessus (soumis uniquement pour les "
+        "formulaires GET, ou POST si --active-forms était activé).",
+        "no_forms_discovered": "Aucun formulaire n'a été découvert sur les pages parcourues.",
+        "form_page": "Page",
+        "form_action": "Action",
+        "form_method": "Méthode",
+        "form_fields": "Champs",
         "methodology_phase": "Phase",
         "methodology_checks": "Vérifications effectuées",
         "methodology_rows": [
@@ -166,6 +195,7 @@ _STRINGS: dict[str, dict] = {
             "est recommandée pour valider la logique métier et les flux d'autorisation qu'un "
             "scan automatisé ne peut pas entièrement couvrir."
         ),
+        "thank_you": "Merci d'avoir utilisé CyberLens.",
         "report_generated_on": "Rapport généré le : {date}",
         "severity_labels": {
             "CRITICAL": "CRITIQUE",

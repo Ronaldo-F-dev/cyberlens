@@ -80,6 +80,19 @@ class ScanResult(BaseModel):
     tech_fingerprint: dict[str, str] = Field(default_factory=dict)
     findings: list[Finding] = Field(default_factory=list)
     passed_controls: list[PassedControl] = Field(default_factory=list)
+    discovered_endpoints: list[str] = Field(
+        default_factory=list,
+        description="Every path/URL confirmed reachable by discovery/crawler (sensitive "
+        "paths, OpenAPI/GraphQL/robots.txt-declared paths), for the report's endpoint table.",
+    )
+    discovered_pages: list[str] = Field(
+        default_factory=list,
+        description="Full URLs the crawler actually visited (same-origin, HTML pages).",
+    )
+    discovered_forms: list[DiscoveredForm] = Field(
+        default_factory=list,
+        description="Forms the crawler found on discovered_pages, for the report's forms table.",
+    )
     errors: list[str] = Field(
         default_factory=list, description="Non-fatal scanner errors (e.g. timeouts)"
     )

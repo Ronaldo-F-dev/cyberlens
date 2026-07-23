@@ -98,6 +98,41 @@
 
 <section>
     <h2>{{ t.section_4_title }}</h2>
+    <h3>{{ t.endpoints_table_title }}</h3>
+    <p>{{ t.endpoints_intro }}</p>
+    {% set all_endpoints = (result.discovered_endpoints + result.discovered_pages)|unique|sort %}
+    {% if not all_endpoints %}
+    <p>{{ t.no_endpoints_discovered }}</p>
+    {% else %}
+    <table class="methodology endpoints-table">
+        <tr><th>{{ t.endpoint_url }}</th><th>{{ t.endpoint_method }}</th></tr>
+        {% for endpoint in all_endpoints %}
+        <tr><td>{{ endpoint }}</td><td>GET</td></tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+
+    <h3>{{ t.forms_table_title }}</h3>
+    <p>{{ t.forms_intro }}</p>
+    {% if not result.discovered_forms %}
+    <p>{{ t.no_forms_discovered }}</p>
+    {% else %}
+    <table class="methodology endpoints-table">
+        <tr><th>{{ t.form_page }}</th><th>{{ t.form_action }}</th><th>{{ t.form_method }}</th><th>{{ t.form_fields }}</th></tr>
+        {% for form in result.discovered_forms %}
+        <tr>
+            <td>{{ form.page_url }}</td>
+            <td>{{ form.action }}</td>
+            <td>{{ form.method|upper }}</td>
+            <td>{{ form.fields|map(attribute='name')|join(', ') }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+</section>
+
+<section>
+    <h2>{{ t.section_5_title }}</h2>
     {% if not result.findings %}
     <p>{{ t.no_findings_to_report }}</p>
     {% endif %}
@@ -144,7 +179,7 @@
 </section>
 
 <section>
-    <h2>{{ t.section_5_title }}</h2>
+    <h2>{{ t.section_6_title }}</h2>
     {% if not result.passed_controls %}
     <p>{{ t.no_passed_controls }}</p>
     {% else %}
@@ -161,7 +196,7 @@
 </section>
 
 <section>
-    <h2>{{ t.section_6_title }}</h2>
+    <h2>{{ t.section_7_title }}</h2>
     {% if not result.actionable_findings_sorted %}
     <p>{{ t.no_remediation_needed }}</p>
     {% else %}
@@ -181,9 +216,11 @@
 </section>
 
 <section>
-    <h2>{{ t.section_7_title }}</h2>
+    <h2>{{ t.section_8_title }}</h2>
     <p>{{ t.conclusion_text }}</p>
 </section>
+
+<p class="thank-you">{{ t.thank_you }}</p>
 
 <footer class="report-footer">
     <span>{{ t.report_generated_on.format(date=result.scan_date) }}</span>

@@ -147,6 +147,9 @@ async def run_scan(
 
         result.ip = ctx.tech_fingerprint.get("ip")
         result.tech_fingerprint = dict(ctx.tech_fingerprint)
+        result.discovered_endpoints = sorted(ctx.discovered_endpoints)
+        result.discovered_pages = sorted(ctx.discovered_pages)
+        result.discovered_forms = list(ctx.discovered_forms)
         return result
     finally:
         await client.aclose()
