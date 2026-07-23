@@ -1,0 +1,142 @@
+name: Build release packages
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp on the packages (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-linux-deb:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system dependencies (WeasyPrint's Pango/Cairo)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangocairo-1.0-0 libcairo2 libgdk-pixbuf-2.0-0 libglib2.0-0
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pyinstaller
+      - name: Build standalone binary
+        run: pyinstaller packaging/pyinstaller/cyberlens.spec --distpath dist --workpath build --noconfirm
+      - name: Smoke test the binary
+        run: |
+          dist/cyberlens --help
+          mkdir -p /tmp/smoke_project
+          echo "print('hi')" > /tmp/smoke_project/app.py
+          dist/cyberlens scan-local /tmp/smoke_project --no-ai-summary --format json -o /tmp/smoke.json
+      - name: Build .deb
+        run: bash packaging/debian/build.sh "${{ needs.version.outputs.version }}" dist/cyberlens dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberlens-deb
+          path: dist/*.deb
+
+  build-windows-exe:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install GTK3 runtime (WeasyPrint's Pango/Cairo on Windows)
+        run: choco install gtk-runtime -y
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pyinstaller
+      - name: Build standalone binary
+        run: pyinstaller packaging/pyinstaller/cyberlens.spec --distpath dist --workpath build --noconfirm
+      - name: Smoke test the binary
+        run: |
+          dist\cyberlens.exe --help
+          mkdir smoke_project
+          echo print('hi') > smoke_project\app.py
+          dist\cyberlens.exe scan-local smoke_project --no-ai-summary --format json -o smoke.json
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+      - name: Stage binary for Inno Setup
+        run: |
+          mkdir packaging\windows\input
+          copy dist\cyberlens.exe packaging\windows\input\cyberlens.exe
+      - name: Build installer
+        run: iscc "packaging\windows\installer.iss" "/DCyberLensVersion=${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberlens-exe
+          path: dist/*.exe
+
+  build-macos-dmg:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system dependencies (WeasyPrint's Pango/Cairo)
+        run: brew install pango gdk-pixbuf libffi
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pyinstaller
+      - name: Build standalone binary
+        run: pyinstaller packaging/pyinstaller/cyberlens.spec --distpath dist --workpath build --noconfirm
+      - name: Smoke test the binary
+        run: |
+          dist/cyberlens --help
+          mkdir -p /tmp/smoke_project
+          echo "print('hi')" > /tmp/smoke_project/app.py
+          dist/cyberlens scan-local /tmp/smoke_project --no-ai-summary --format json -o /tmp/smoke.json
+      - name: Build .pkg + .dmg
+        run: bash packaging/macos/build_pkg.sh "${{ needs.version.outputs.version }}" dist/cyberlens dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberlens-dmg
+          path: dist/*.dmg
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, build-linux-deb, build-windows-exe, build-macos-dmg]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: CyberLens ${{ needs.version.outputs.version }}
+          files: |
+            artifacts/cyberlens-deb/*.deb
+            artifacts/cyberlens-exe/*.exe
+            artifacts/cyberlens-dmg/*.dmg

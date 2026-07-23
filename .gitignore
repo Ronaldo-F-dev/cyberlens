@@ -24,3 +24,9 @@ dist/
 # control so this repo can be shared/pushed without leaking that content.
 /pentest_depannage_auto.pdf
 /info.txt
+
+# Packaging build outputs — produced by packaging/*/build.sh or CI, never committed.
+packaging/windows/input/
+*.deb
+*.dmg
+*.exe

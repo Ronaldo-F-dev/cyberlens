@@ -12,6 +12,33 @@ remediation, passed controls, and prioritized recommendations.
 
 ## Install
 
+### Native packages (.deb / .exe / .dmg)
+
+Download the latest `.deb` (Debian/Ubuntu), `.exe` (Windows), or `.dmg` (macOS) from the
+[Releases page](../../releases) — no Python required, `cyberlens` runs as a standalone
+binary directly from your terminal.
+
+- **Debian/Ubuntu**: `sudo apt install ./cyberlens_<version>_amd64.deb` — installs to
+  `/usr/bin/cyberlens`, already on `PATH`.
+- **Windows**: run `cyberlens-<version>-setup.exe`; check "Add CyberLens to PATH" when
+  prompted (recommended, on by default), or add it manually afterward — the installer
+  shows the exact steps either way. Open a **new** terminal, then run `cyberlens --help`.
+- **macOS**: open the `.dmg`, run the `.pkg` inside it — installs to
+  `/usr/local/bin/cyberlens`, already on `PATH` by default.
+
+After installing, download a browser engine (needed for the storage/clickjacking/xss
+scanners and the crawler's JavaScript-rendering support — everything else works without
+it):
+
+```bash
+cyberlens install-browsers
+```
+
+See `packaging/README.md` for how these are built (PyInstaller + per-OS installer
+tooling, automated via GitHub Actions on tagged releases).
+
+### From source
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"

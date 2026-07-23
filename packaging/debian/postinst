@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+
+cat <<'EOF'
+
+CyberLens installed successfully.
+
+  cyberlens is now on your PATH (installed to /usr/bin/cyberlens) —
+  open a terminal and run:
+
+    cyberlens --help
+
+  Before your first scan using storage/clickjacking/xss or the
+  JavaScript-aware crawler, download a browser engine:
+
+    cyberlens install-browsers
+
+EOF
+
+exit 0

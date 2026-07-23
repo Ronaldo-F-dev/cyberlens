@@ -1,0 +1,16 @@
+Package: cyberlens
+Version: __VERSION__
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: libpango-1.0-0, libpangocairo-1.0-0, libcairo2, libgdk-pixbuf-2.0-0, libglib2.0-0
+Maintainer: CyberLens Project <cyberlens@localhost>
+Description: Automated web/API security scanner and pentest report generator
+ CyberLens runs a suite of security checks against a web target (headers,
+ TLS, injection, authentication, infrastructure exposure, and more) or
+ against a local project's source tree, and produces a professional
+ pentest-style PDF/HTML/JSON report.
+ .
+ After installing, run 'cyberlens install-browsers' once to enable the
+ browser-driven checks (storage/clickjacking/xss) and the crawler's
+ JavaScript-rendering support.
