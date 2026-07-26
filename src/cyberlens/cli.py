@@ -4,11 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from pathlib import Path
 
 import pyfiglet
 import typer
 from rich.console import Console
+
+if sys.platform == "win32":
+    # A legacy (non-UTF-8) Windows console codepage can't encode the
+    # box-drawing characters in the ASCII-art banner or the em dash in
+    # --help text - instead of just rendering them oddly, that raises
+    # UnicodeEncodeError and crashes the whole command. Force UTF-8 so
+    # worst case output looks slightly off instead of crashing outright.
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    del _stream
 from rich.progress import (
     BarColumn,
     MofNCompleteColumn,
