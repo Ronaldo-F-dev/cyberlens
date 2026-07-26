@@ -144,9 +144,11 @@ jobs:
         run: |
           sudo snap install --dangerous "${{ steps.build.outputs.snap }}"
           cyberlens --help
-          mkdir -p /tmp/smoke_project
-          echo "print('hi')" > /tmp/smoke_project/app.py
-          cyberlens scan-local /tmp/smoke_project --no-ai-summary --format json -o /tmp/smoke.json
+          # Strict confinement gives the snap its own private /tmp, invisible
+          # to the host - use $HOME instead, reachable via the `home` plug.
+          mkdir -p "$HOME/smoke_project"
+          echo "print('hi')" > "$HOME/smoke_project/app.py"
+          cyberlens scan-local "$HOME/smoke_project" --no-ai-summary --format json -o "$HOME/smoke.json"
       - uses: actions/upload-artifact@v4
         with:
           name: cyberlens-snap
