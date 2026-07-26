@@ -20,6 +20,7 @@ license: MIT
 base: core24
 grade: stable
 confinement: strict
+icon: packaging/icon/cyberlens.png
 
 apps:
   cyberlens:

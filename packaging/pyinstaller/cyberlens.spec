@@ -59,4 +59,8 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    # PyInstaller only actually embeds this into the binary on Windows (a
+    # .ico); on Linux/macOS it's silently ignored, so one spec file can
+    # target all three OSes without conditionals.
+    icon="../icon/cyberlens.ico",
 )

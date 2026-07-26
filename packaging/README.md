@@ -16,11 +16,40 @@ works without it.
 
 ```
 packaging/
+├── icon/{cyberlens.svg,.png,.ico,.icns,generate.py}
 ├── pyinstaller/cyberlens.spec   # shared spec, used by all three OS builds
 ├── debian/{control,postinst,build.sh}
 ├── windows/installer.iss
 └── macos/{distribution.xml,resources/conclusion.html,build_pkg.sh}
 ```
+
+## Icon
+
+`packaging/icon/cyberlens.svg` is the source (a magnifying lens + shield,
+hand-written — no design tool used); `generate.py` rasterizes it to the
+per-platform formats via `cairosvg`/Pillow. Re-run it after editing the SVG:
+
+```bash
+pip install cairosvg pillow  # not runtime dependencies of CyberLens itself
+python packaging/icon/generate.py
+```
+
+Wired in:
+- **Windows**: `cyberlens.ico` is embedded directly into the frozen binary
+  (`icon=` in `cyberlens.spec`) and set as the installer's icon (`SetupIconFile`
+  in `installer.iss`), so both the exe and its Start Menu/Add-or-Remove-Programs
+  entry show it.
+- **Snap**: `cyberlens.png` is referenced as `icon:` in `snap/snapcraft.yaml`,
+  shown on the Snap Store listing page.
+- **macOS**: `cyberlens.icns` exists but isn't wired into `build_pkg.sh` yet —
+  a flat `.pkg`/`.dmg` doesn't really have anywhere to show an app icon since
+  there's no `.app` bundle or Dock presence for a CLI tool. Customizing the
+  `.dmg`'s own Finder icon is possible but needs Finder-driven steps
+  (`osascript`/`SetFile`) that are fragile in headless CI — left for later if
+  it turns out to matter.
+- **Linux `.deb`**: not wired to anything yet — the package installs a bare
+  CLI binary with no `.desktop` entry, so there's no icon slot to fill unless
+  one gets added deliberately (a separate, larger change than "add an icon").
 
 ## Automated builds (recommended)
 
