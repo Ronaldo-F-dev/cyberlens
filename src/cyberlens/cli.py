@@ -9,6 +9,14 @@ from pathlib import Path
 import pyfiglet
 import typer
 from rich.console import Console
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    SpinnerColumn,
+    TextColumn,
+    TimeElapsedColumn,
+)
 from rich.table import Table
 
 from cyberlens import __version__
@@ -24,6 +32,37 @@ app = typer.Typer(
     help="CyberLens — automated web/API security scanner.",
 )
 console = Console()
+
+# Pseudo-steps engines report through on_progress alongside real scanner names —
+# shown in the live progress display but excluded from the overall module count/bar.
+_PSEUDO_STEPS = {"preflight", "auth", "walk"}
+_STEP_LABELS = {
+    "preflight": "Preflight checks",
+    "auth": "Authenticating",
+    "walk": "Walking project files",
+}
+
+
+def _make_progress_reporter(progress: Progress, overall_task_id):
+    """Build an on_progress callback that renders each in-flight scanner as its
+    own spinner row, and advances the overall bar once per finished real module.
+
+    Called synchronously from within the scan's own event loop (never from a
+    separate thread), so mutating `progress`/this closure's dict here is safe.
+    """
+    task_ids: dict[str, int] = {}
+
+    def on_progress(event: str, name: str) -> None:
+        if event == "start":
+            task_ids[name] = progress.add_task(_STEP_LABELS.get(name, name), total=None)
+            return
+        task_id = task_ids.pop(name, None)
+        if task_id is not None:
+            progress.remove_task(task_id)
+        if name not in _PSEUDO_STEPS:
+            progress.advance(overall_task_id)
+
+    return on_progress
 
 
 def _print_banner() -> None:
@@ -287,7 +326,17 @@ def scan(
         if not auth_password:
             auth_password = typer.prompt(f"Password for {auth_username}", hide_input=True)
 
-    with console.status(f"[bold green]Scanning {target}..."):
+    total_modules = len(selected_modules) if selected_modules else len(ALL_SCANNERS)
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=console,
+    ) as progress:
+        overall_task_id = progress.add_task(f"Scanning {target}", total=total_modules)
+        on_progress = _make_progress_reporter(progress, overall_task_id)
         result = asyncio.run(
             _scan_and_summarize(
                 target,
@@ -298,6 +347,7 @@ def scan(
                 language,
                 auth_username,
                 auth_password,
+                on_progress,
             )
         )
 
@@ -365,9 +415,21 @@ def scan_local(
         )
         raise typer.Exit(code=1)
 
-    with console.status(f"[bold green]Scanning {path}..."):
+    total_modules = len(selected_modules) if selected_modules else len(ALL_LOCAL_SCANNERS)
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=console,
+    ) as progress:
+        overall_task_id = progress.add_task(f"Scanning {path}", total=total_modules)
+        on_progress = _make_progress_reporter(progress, overall_task_id)
         result = asyncio.run(
-            _scan_local_and_summarize(str(path), selected_modules, timeout, ai_summary, language)
+            _scan_local_and_summarize(
+                str(path), selected_modules, timeout, ai_summary, language, on_progress
+            )
         )
 
     _print_summary(result)
@@ -385,8 +447,11 @@ async def _scan_local_and_summarize(
     timeout: float,
     ai_summary: bool,
     language: str,
+    on_progress=None,
 ) -> ScanResult:
-    result = await run_local_scan(path, modules=selected_modules, timeout=timeout)
+    result = await run_local_scan(
+        path, modules=selected_modules, timeout=timeout, on_progress=on_progress
+    )
 
     if ai_summary:
         summary, provider_or_error = await generate_executive_summary(result, language=language)
@@ -412,6 +477,7 @@ async def _scan_and_summarize(
     language: str,
     auth_username: str | None = None,
     auth_password: str | None = None,
+    on_progress=None,
 ) -> ScanResult:
     result = await run_scan(
         target,
@@ -420,6 +486,7 @@ async def _scan_and_summarize(
         active_forms=active_forms,
         auth_username=auth_username,
         auth_password=auth_password,
+        on_progress=on_progress,
     )
 
     if ai_summary:

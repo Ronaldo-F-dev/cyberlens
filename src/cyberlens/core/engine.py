@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import ssl
+from typing import Callable
 
 import httpx
 
@@ -103,6 +104,9 @@ _STAGES: tuple[tuple[str, ...], ...] = (
 )
 
 
+ProgressCallback = Callable[[str, str], None]
+
+
 async def run_scan(
     target: str,
     modules: list[str] | None = None,
@@ -110,6 +114,7 @@ async def run_scan(
     active_forms: bool = False,
     auth_username: str | None = None,
     auth_password: str | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> ScanResult:
     """Run the selected scanner modules against `target` and return a ScanResult.
 
@@ -125,6 +130,13 @@ async def run_scan(
     sees the target as that logged-in user instead of an anonymous visitor.
     Requires `crawler` to be among `modules` (or all modules, the default),
     since the login form itself is only found via `ctx.discovered_forms`.
+
+    `on_progress`, if given, is called as `on_progress(event, name)` — event
+    is "start"/"done"/"error", name is a scanner's registered name (or
+    "preflight"/"auth" for those two non-scanner steps) — so a caller (the
+    CLI) can render live progress instead of a single opaque spinner for the
+    whole scan. Called synchronously from within the scan's own event loop;
+    must not block (a Rich Progress/Live update is fine, network I/O is not).
     """
     selected = modules or list(ALL_SCANNERS.keys())
     unknown = set(selected) - set(ALL_SCANNERS.keys())
@@ -136,7 +148,9 @@ async def run_scan(
         ctx = ScanContext(target=target, client=client, active_forms=active_forms)
         result = ScanResult(target=target, scan_date=datetime.date.today().isoformat())
 
+        _notify(on_progress, "start", "preflight")
         replacement_client = await _preflight(ctx, result, timeout)
+        _notify(on_progress, "done", "preflight")
         if replacement_client is not None:
             await client.aclose()
             client = replacement_client
@@ -147,7 +161,7 @@ async def run_scan(
             if not stage_modules:
                 continue
             outputs = await asyncio.gather(
-                *[_run_one(name, ctx) for name in stage_modules],
+                *[_run_one(name, ctx, on_progress) for name in stage_modules],
                 return_exceptions=True,
             )
             for name, output in zip(stage_modules, outputs):
@@ -162,7 +176,9 @@ async def run_scan(
                 result.passed_controls.extend(output.passed_controls)
 
             if "crawler" in stage_modules and auth_username and auth_password:
+                _notify(on_progress, "start", "auth")
                 await _authenticate(ctx, result, auth_username, auth_password)
+                _notify(on_progress, "done", "auth")
 
         result.ip = ctx.tech_fingerprint.get("ip")
         result.tech_fingerprint = dict(ctx.tech_fingerprint)
@@ -174,9 +190,24 @@ async def run_scan(
         await client.aclose()
 
 
-async def _run_one(name: str, ctx: ScanContext):
+def _notify(on_progress: ProgressCallback | None, event: str, name: str) -> None:
+    if on_progress is not None:
+        try:
+            on_progress(event, name)
+        except Exception:
+            pass  # a broken progress renderer must never abort the scan itself
+
+
+async def _run_one(name: str, ctx: ScanContext, on_progress: ProgressCallback | None = None):
+    _notify(on_progress, "start", name)
     scanner = ALL_SCANNERS[name]()
-    return await scanner.run(ctx)
+    try:
+        result = await scanner.run(ctx)
+    except Exception:
+        _notify(on_progress, "error", name)
+        raise
+    _notify(on_progress, "done", name)
+    return result
 
 
 async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, password: str) -> None:

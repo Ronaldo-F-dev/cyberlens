@@ -202,3 +202,60 @@ async def test_authenticate_merges_per_page_keeping_unrevisited_forms(monkeypatc
     assert any(f.page_url == "https://target.test/register" for f in ctx.discovered_forms)
     assert "https://target.test/register" in ctx.discovered_pages
     assert sum(1 for f in result.findings if f.id == "crawler-site-map") == 1
+
+
+@respx.mock
+async def test_on_progress_reports_start_and_done_for_every_selected_module():
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    events: list[tuple[str, str]] = []
+    await run_scan(
+        "https://target.test/",
+        modules=["headers"],
+        timeout=5,
+        on_progress=lambda event, name: events.append((event, name)),
+    )
+
+    assert ("start", "preflight") in events
+    assert ("done", "preflight") in events
+    assert ("start", "headers") in events
+    assert ("done", "headers") in events
+
+
+@respx.mock
+async def test_on_progress_reports_error_when_scanner_raises():
+    respx.get("https://target.test/").mock(side_effect=Exception("boom"))
+
+    events: list[tuple[str, str]] = []
+
+    async def failing_run(self, ctx):
+        raise RuntimeError("scanner blew up")
+
+    import cyberlens.scanners.headers as headers_module
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(headers_module.HeadersScanner, "run", failing_run)
+        await run_scan(
+            "https://target.test/",
+            modules=["headers"],
+            timeout=5,
+            on_progress=lambda event, name: events.append((event, name)),
+        )
+
+    assert ("start", "headers") in events
+    assert ("error", "headers") in events
+    assert ("done", "headers") not in events
+
+
+async def test_on_progress_exception_does_not_abort_scan():
+    with respx.mock:
+        respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+        def broken_callback(event, name):
+            raise ValueError("renderer exploded")
+
+        result = await run_scan(
+            "https://target.test/", modules=["headers"], timeout=5, on_progress=broken_callback
+        )
+
+    assert result.target == "https://target.test/"

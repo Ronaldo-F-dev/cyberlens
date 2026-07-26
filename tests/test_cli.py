@@ -25,7 +25,13 @@ def _fake_scan_result() -> ScanResult:
 
 
 async def _fake_run_scan(
-    target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+    target,
+    modules=None,
+    timeout=10.0,
+    active_forms=False,
+    auth_username=None,
+    auth_password=None,
+    on_progress=None,
 ):
     return _fake_scan_result()
 
@@ -132,7 +138,13 @@ def test_full_runs_every_module_with_active_forms(tmp_path, monkeypatch):
     captured = {}
 
     async def _capturing_run_scan(
-        target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+        target,
+        modules=None,
+        timeout=10.0,
+        active_forms=False,
+        auth_username=None,
+        auth_password=None,
+        on_progress=None,
     ):
         captured["modules"] = modules
         captured["active_forms"] = active_forms
@@ -228,7 +240,7 @@ def test_scan_accepts_french_language(tmp_path, monkeypatch):
     assert "Rapport de Pentest" in output_path.read_text()
 
 
-async def _fake_run_local_scan(path, modules=None, timeout=10.0):
+async def _fake_run_local_scan(path, modules=None, timeout=10.0, on_progress=None):
     return _fake_scan_result()
 
 
@@ -340,7 +352,13 @@ def test_auth_username_reads_password_from_env_var(tmp_path, monkeypatch):
     captured = {}
 
     async def _capturing_run_scan(
-        target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+        target,
+        modules=None,
+        timeout=10.0,
+        active_forms=False,
+        auth_username=None,
+        auth_password=None,
+        on_progress=None,
     ):
         captured["auth_username"] = auth_username
         captured["auth_password"] = auth_password
@@ -375,7 +393,13 @@ def test_auth_username_prompts_for_password_when_env_var_absent(tmp_path, monkey
     captured = {}
 
     async def _capturing_run_scan(
-        target, modules=None, timeout=10.0, active_forms=False, auth_username=None, auth_password=None
+        target,
+        modules=None,
+        timeout=10.0,
+        active_forms=False,
+        auth_username=None,
+        auth_password=None,
+        on_progress=None,
     ):
         captured["auth_password"] = auth_password
         return _fake_scan_result()

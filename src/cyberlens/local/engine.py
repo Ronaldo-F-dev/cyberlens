@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 from pathlib import Path
+from typing import Callable
 
 import httpx
 
@@ -26,16 +27,25 @@ ALL_LOCAL_SCANNERS: dict[str, type[LocalBaseScanner]] = {
 }
 
 
+ProgressCallback = Callable[[str, str], None]
+
+
 async def run_local_scan(
     path: str,
     modules: list[str] | None = None,
     timeout: float = 10.0,
+    on_progress: ProgressCallback | None = None,
 ) -> ScanResult:
     """Run the selected local scanner modules against the project at `path`.
 
     Unlike the web engine, there is no authorization gate here: scanning
     your own local files carries none of the risk of sending traffic to a
     target you may not own.
+
+    `on_progress`, if given, is called as `on_progress(event, name)` — event
+    is "start"/"done"/"error", name a scanner's registered name or "walk"
+    for the initial directory walk — so the CLI can render live progress.
+    See core/engine.py's run_scan for the same convention.
     """
     selected = modules or list(ALL_LOCAL_SCANNERS.keys())
     unknown = set(selected) - set(ALL_LOCAL_SCANNERS.keys())
@@ -48,11 +58,13 @@ async def run_local_scan(
 
     result = ScanResult(target=str(root), scan_date=datetime.date.today().isoformat())
 
+    _notify(on_progress, "start", "walk")
     async with httpx.AsyncClient(timeout=timeout) as client:
         ctx = LocalScanContext(root=root, files=_walk(root), client=client)
+        _notify(on_progress, "done", "walk")
 
         outputs = await asyncio.gather(
-            *[_run_one(name, ctx) for name in selected],
+            *[_run_one(name, ctx, on_progress) for name in selected],
             return_exceptions=True,
         )
         for name, output in zip(selected, outputs):
@@ -70,9 +82,24 @@ async def run_local_scan(
     return result
 
 
-async def _run_one(name: str, ctx: LocalScanContext):
+def _notify(on_progress: ProgressCallback | None, event: str, name: str) -> None:
+    if on_progress is not None:
+        try:
+            on_progress(event, name)
+        except Exception:
+            pass  # a broken progress renderer must never abort the scan itself
+
+
+async def _run_one(name: str, ctx: LocalScanContext, on_progress: ProgressCallback | None = None):
+    _notify(on_progress, "start", name)
     scanner = ALL_LOCAL_SCANNERS[name]()
-    return await scanner.run(ctx)
+    try:
+        output = await scanner.run(ctx)
+    except Exception:
+        _notify(on_progress, "error", name)
+        raise
+    _notify(on_progress, "done", name)
+    return output
 
 
 def _walk(root: Path) -> list[Path]:
