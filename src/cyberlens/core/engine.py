@@ -217,28 +217,40 @@ async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, pas
     and its real content (often its own form) to a logged-in one.
     """
     pages_before = set(ctx.discovered_pages)
-    forms_before = list(ctx.discovered_forms)
+    forms_before_by_page: dict[str, list] = {}
+    for form in ctx.discovered_forms:
+        forms_before_by_page.setdefault(form.page_url, []).append(form)
 
     success, detail = await attempt_login(ctx, username, password)
     if not success:
         result.errors.append(f"auth: {detail}")
         return
 
-    # Re-crawl from a clean slate, then merge per-page rather than either
-    # blindly appending (first attempt: left a stale unauthenticated-pass
-    # form, e.g. a login gate's fields, wrongly attributed to a page that
-    # shows different content once logged in) or blindly replacing
-    # everything (second attempt: silently dropped forms on pages the
-    # authenticated crawl simply never revisits at all — e.g. /register,
-    # once logged in, is usually no longer linked from the nav, but it's
-    # still a real, directly-reachable page with a real form that an
-    # anonymous attacker can still hit). The correct rule: for any page URL
-    # the authenticated pass actually revisited, trust *only* its version
-    # (current and more accurate for that URL, even if that's "no form
-    # here anymore"); for a page it never got back to, keep what the
-    # unauthenticated pass found, since that's still real. discovered_endpoints
-    # is deliberately left alone throughout: discovery.py (sensitive paths,
-    # robots.txt) also contributes to it in the same stage as crawler.
+    # Re-crawl from a clean slate, then merge per-page — this has been
+    # through two overcorrections already:
+    #   1. Blindly appending left stale unauthenticated-pass forms in place
+    #      (e.g. a login gate's fields wrongly attributed to a page that
+    #      shows different content once logged in).
+    #   2. Blindly replacing everything for any page the authenticated pass
+    #      revisited — even when it found *nothing* there — silently
+    #      dropped real forms. A page can be "revisited but empty" for
+    #      reasons that say nothing about whether the form still exists for
+    #      an anonymous visitor: no longer linked from the authenticated
+    #      nav so the crawler reaches it by a different path than before,
+    #      redirected away because an already-registered/logged-in user
+    #      doesn't see a signup form, etc. /register is the canonical case:
+    #      once logged in, visiting it again shows nothing worth reporting,
+    #      but the registration form is still real and directly reachable
+    #      by any anonymous attacker.
+    # The correct rule is per-page and content-based, not revisit-based: for
+    # any page URL where the authenticated pass actually found a form,
+    # trust that version (it's the more complete/current one, e.g. bug 1's
+    # login-gate case). For a page URL where the authenticated pass found
+    # no form at all — whether it was revisited or not — keep whatever the
+    # unauthenticated pass found there, since that's still real.
+    # discovered_endpoints is deliberately left alone throughout:
+    # discovery.py (sensitive paths, robots.txt) also contributes to it in
+    # the same stage as crawler.
     ctx.discovered_pages.clear()
     ctx.discovered_forms.clear()
     result.findings = [f for f in result.findings if f.id != "crawler-site-map"]
@@ -251,9 +263,22 @@ async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, pas
     except Exception as exc:
         result.errors.append(f"auth: re-crawl after login raised {exc!r}")
 
-    revisited_pages = set(ctx.discovered_pages)
-    carried_over_forms = [f for f in forms_before if f.page_url not in revisited_pages]
-    ctx.discovered_forms = carried_over_forms + ctx.discovered_forms
+    forms_after_by_page: dict[str, list] = {}
+    for form in ctx.discovered_forms:
+        forms_after_by_page.setdefault(form.page_url, []).append(form)
+
+    merged_forms = []
+    carried_over_forms = 0
+    for page_url in dict.fromkeys([*forms_before_by_page, *forms_after_by_page]):
+        after = forms_after_by_page.get(page_url)
+        if after:
+            merged_forms.extend(after)
+        else:
+            before = forms_before_by_page.get(page_url, [])
+            merged_forms.extend(before)
+            carried_over_forms += len(before)
+
+    ctx.discovered_forms = merged_forms
     ctx.discovered_pages |= pages_before
 
     ctx.tech_fingerprint["authenticated"] = "true"
@@ -261,7 +286,7 @@ async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, pas
         PassedControl(
             label="Authenticated session established",
             detail=f"{detail}. Re-crawled authenticated: {len(ctx.discovered_pages)} page(s), "
-            f"{len(ctx.discovered_forms)} form(s) found in total ({len(carried_over_forms)} "
+            f"{len(ctx.discovered_forms)} form(s) found in total ({carried_over_forms} "
             "of them only reachable before logging in).",
             scanner="auth",
         )

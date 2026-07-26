@@ -131,31 +131,37 @@ async def test_run_scan_skips_auth_when_no_credentials():
     assert "authenticated" not in result.tech_fingerprint
 
 
-async def test_authenticate_merges_per_page_keeping_unrevisited_forms(monkeypatch):
-    """Regression test for two bugs found in sequence:
+async def test_authenticate_keeps_forms_the_authenticated_pass_did_not_find(monkeypatch):
+    """Regression test: a form the unauthenticated pass found must never
+    disappear from the report just because the authenticated re-crawl found
+    nothing at that same page URL — whether because it revisited the page
+    and got different/empty content (e.g. a registration page that redirects
+    or no longer shows the form once already logged in), or because it never
+    revisited that page at all (e.g. no longer linked from the authenticated
+    nav). Either way the form is still real and directly reachable by an
+    anonymous visitor, so it must survive in the merged result.
 
-    1. A page that shows a login gate to anonymous visitors (and so gets
-       its login form's fields wrongly recorded against it during the
-       unauthenticated pass) must not still show those stale fields once
-       the authenticated re-crawl actually revisits that same page and
-       finds different (or no) content there.
-    2. A page the authenticated crawl simply never revisits at all — e.g. a
-       registration page no longer linked from the nav once logged in —
-       must NOT lose the form the unauthenticated pass already found there.
-       It's still a real, directly-reachable page; an earlier fix for bug 1
-       overcorrected by unconditionally clearing everything, which silently
-       dropped this case instead of merging per-page.
+    An earlier version of this merge unconditionally trusted the
+    authenticated pass for any page it revisited, even when that meant "no
+    form here now" — which silently dropped real, still-existing forms
+    (this is exactly what was reported against a real registration page).
     """
     monkeypatch.setattr("cyberlens.scanners.crawler.async_playwright", _fake_async_playwright)
 
     with respx.mock:
-        # The authenticated crawl only ever revisits the homepage (nothing
-        # links to /register in this mocked page) and finds no form there
-        # anymore.
+        # The authenticated crawl revisits both pages but finds no form at
+        # either one anymore (already logged in / already registered).
         respx.get("https://target.test/").mock(
             return_value=Response(
                 200,
                 text="<html><body>logged in, no form here now</body></html>",
+                headers={"content-type": "text/html"},
+            )
+        )
+        respx.get("https://target.test/register").mock(
+            return_value=Response(
+                200,
+                text="<html><body>already registered, nothing here now</body></html>",
                 headers={"content-type": "text/html"},
             )
         )
@@ -175,7 +181,7 @@ async def test_authenticate_merges_per_page_keeping_unrevisited_forms(monkeypatc
                 DiscoveredForm(
                     page_url="https://target.test/register",
                     action="https://target.test/register",
-                    method="get",
+                    method="post",
                     fields=[FormField(name="email", type="email")],
                 )
             )
@@ -196,12 +202,57 @@ async def test_authenticate_merges_per_page_keeping_unrevisited_forms(monkeypatc
 
             await engine_module._authenticate(ctx, result, "tester", "pw")
 
-    # Homepage WAS revisited and found to have no form now -> stale entry gone.
-    assert not any(f.page_url == "https://target.test/" for f in ctx.discovered_forms)
-    # /register was NOT revisited -> its unauthenticated-pass form survives.
+    # Neither form was found again by the authenticated pass, but both are
+    # still real for an anonymous visitor -> both survive.
+    assert any(f.page_url == "https://target.test/" for f in ctx.discovered_forms)
     assert any(f.page_url == "https://target.test/register" for f in ctx.discovered_forms)
     assert "https://target.test/register" in ctx.discovered_pages
     assert sum(1 for f in result.findings if f.id == "crawler-site-map") == 1
+
+
+async def test_authenticate_replaces_stale_form_when_it_finds_a_different_one(monkeypatch):
+    """Regression test: when the authenticated pass DOES find a form at a
+    page URL, it must replace whatever the unauthenticated pass found there
+    — e.g. a page that shows a generic login-gate form to anonymous
+    visitors and its own real form once logged in must report the real
+    form, not the stale login-gate fields.
+    """
+    monkeypatch.setattr("cyberlens.scanners.crawler.async_playwright", _fake_async_playwright)
+
+    with respx.mock:
+        respx.get("https://target.test/").mock(
+            return_value=Response(
+                200,
+                text='<html><body><form method="post" action="/contribute">'
+                '<input name="topic"></form></body></html>',
+                headers={"content-type": "text/html"},
+            )
+        )
+
+        async with httpx.AsyncClient() as client:
+            ctx = ScanContext(target="https://target.test/", client=client)
+            ctx.discovered_pages.add("https://target.test/")
+            ctx.discovered_forms.append(
+                DiscoveredForm(
+                    page_url="https://target.test/",
+                    action="https://target.test/login",
+                    method="post",
+                    fields=[FormField(name="password", type="password")],
+                )
+            )
+            result = ScanResult(target="https://target.test/", scan_date="2026-01-01")
+
+            async def fake_attempt_login(ctx, username, password):
+                return True, "logged in as tester"
+
+            monkeypatch.setattr(engine_module, "attempt_login", fake_attempt_login)
+
+            await engine_module._authenticate(ctx, result, "tester", "pw")
+
+    forms = [f for f in ctx.discovered_forms if f.page_url == "https://target.test/"]
+    assert len(forms) == 1
+    assert forms[0].action == "https://target.test/contribute"
+    assert [f.name for f in forms[0].fields] == ["topic"]
 
 
 @respx.mock
