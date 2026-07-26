@@ -37,6 +37,18 @@ cyberlens install-browsers
 See `packaging/README.md` for how these are built (PyInstaller + per-OS installer
 tooling, automated via GitHub Actions on tagged releases).
 
+### Snap (once published)
+
+```bash
+sudo snap install cyberlens
+cyberlens install-browsers
+```
+
+Not published to the Snap Store yet — see `packaging/README.md`'s Snap section for what
+that takes and what's actually been tested. Until then, a `.snap` file is attached to
+each [Release](../../releases) and can be installed locally with
+`sudo snap install --dangerous cyberlens_<version>_amd64.snap`.
+
 ### From source
 
 ```bash

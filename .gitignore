@@ -25,11 +25,12 @@ dist/
 /pentest_depannage_auto.pdf
 /info.txt
 
-# Packaging build outputs — produced by packaging/*/build.sh or CI, never committed.
+# Packaging build outputs — produced by packaging/*/build.sh, snapcraft, or CI, never committed.
 packaging/windows/input/
 *.deb
 *.dmg
 *.exe
+*.snap
 
 # Default output of `cyberlens inspect` when run from the repo root.
 /inspect.html

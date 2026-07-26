@@ -1,0 +1,81 @@
+name: cyberlens
+version: "0.1.0"
+summary: Automated web/API security scanner producing pentest-style reports
+description: |
+  CyberLens scans a website or API for common security misconfigurations —
+  missing security headers, TLS/certificate issues, JWT weaknesses, exposed
+  secrets, discoverable forms (including an authenticated crawl mode that
+  logs in as a real user first) — and writes a structured PDF/HTML/JSON
+  report modeled on a professional pentest deliverable.
+
+  Playwright browser engines are not bundled with this snap (each is
+  100MB+). After installing, run `cyberlens install-browsers` once to
+  download one; every scanner except storage/clickjacking/xss and the
+  crawler's JavaScript-rendering path works without it.
+
+  Only scan targets you own or have explicit, documented authorization to
+  test.
+
+license: MIT
+base: core24
+grade: stable
+confinement: strict
+
+apps:
+  cyberlens:
+    command: bin/cyberlens
+    environment:
+      # $SNAP is read-only at runtime; Playwright's browser downloads need a
+      # writable path that survives snap refresh (SNAP_USER_COMMON, unlike
+      # SNAP_USER_DATA, isn't versioned per-revision).
+      PLAYWRIGHT_BROWSERS_PATH: $SNAP_USER_COMMON/playwright-browsers
+    plugs:
+      - network # scanning any target, and OSV.dev lookups for scan-local
+      - network-bind
+      - home # writing the generated report wherever the user points -o at
+      - removable-media
+      - browser-support # headless Chromium's own internal sandboxing
+
+parts:
+  cyberlens:
+    plugin: python
+    source: .
+    build-packages:
+      # Safety net in case a dependency (lxml, cryptography) has no
+      # prebuilt wheel for this base/arch and pip falls back to compiling.
+      - python3-dev
+      - libxml2-dev
+      - libxslt1-dev
+      - libffi-dev
+    stage-packages:
+      # WeasyPrint (--format pdf) binds to system Pango/Cairo/GDK-pixbuf.
+      - libpango-1.0-0
+      - libpangocairo-1.0-0
+      - libcairo2
+      - libgdk-pixbuf-2.0-0
+      - libglib2.0-0
+      - shared-mime-info
+      # Headless Chromium's runtime shared libraries (playwright install-deps
+      # chromium's list on Ubuntu 24.04/noble — package names reflect the
+      # 24.04 libasound2t64/libatk*t64 64-bit time_t rename).
+      - libnss3
+      - libnspr4
+      - libatk1.0-0t64
+      - libatk-bridge2.0-0t64
+      - libcups2t64
+      - libdrm2
+      - libdbus-1-3
+      - libxcb1
+      - libxkbcommon0
+      - libx11-6
+      - libxcomposite1
+      - libxdamage1
+      - libxext6
+      - libxfixes3
+      - libxrandr2
+      - libgbm1
+      - libasound2t64
+      - libatspi2.0-0t64
+      - libx11-xcb1
+      - libgtk-3-0t64
+      - fonts-liberation
