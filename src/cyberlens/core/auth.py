@@ -132,6 +132,14 @@ async def _perform_login(ctx: ScanContext, browser, candidate, username: str, pa
         if submit is None:
             return False, f"no submit-like button was found on {candidate.page_url}"
 
+        captured_requests: list[tuple[str, str]] = []
+        page.on(
+            "request",
+            lambda req: captured_requests.append((req.method, req.url))
+            if req.method in ("POST", "PUT", "PATCH")
+            else None,
+        )
+
         original_url = page.url
         try:
             await submit.click(timeout=_ACTION_TIMEOUT_MS)
@@ -147,6 +155,18 @@ async def _perform_login(ctx: ScanContext, browser, candidate, username: str, pa
 
         if not looks_successful(final_html, final_url, original_url, _ERROR_MARKERS, _SUCCESS_MARKERS):
             return False, f"login at {candidate.page_url} did not appear to succeed"
+
+        # Correct the stored form's method/action with what actually got sent,
+        # now that we know it — a static HTML guess (crawler.py's _guess_method,
+        # or the HTML/HTTP GET default when a <form> has no method attribute at
+        # all) is never as reliable as the real request a login attempt just
+        # triggered. candidate is the same object still referenced inside
+        # ctx.discovered_forms, so this corrects the report's own record of it,
+        # not just a local copy.
+        if captured_requests:
+            real_method, real_url = captured_requests[0]
+            candidate.method = real_method.lower()
+            candidate.action = real_url
 
         cookies = await context.cookies()
         ctx.auth_cookies = cookies

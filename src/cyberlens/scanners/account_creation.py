@@ -190,10 +190,10 @@ class AccountCreationScanner(BaseScanner):
                     scanner=self.name,
                 )
 
-            captured_requests: list[str] = []
+            captured_requests: list[tuple[str, str]] = []
             page.on(
                 "request",
-                lambda req: captured_requests.append(f"{req.method} {req.url}")
+                lambda req: captured_requests.append((req.method, req.url))
                 if req.method in ("POST", "PUT", "PATCH")
                 else None,
             )
@@ -210,7 +210,8 @@ class AccountCreationScanner(BaseScanner):
 
             final_html = await page.content()
             final_url = page.url
-            request_note = f" Observed request(s): {', '.join(captured_requests[:3])}." if captured_requests else ""
+            observed = [f"{m} {u}" for m, u in captured_requests]
+            request_note = f" Observed request(s): {', '.join(observed[:3])}." if observed else ""
 
             if not _looks_successful(final_html, final_url, original_url):
                 return None, PassedControl(
@@ -219,6 +220,16 @@ class AccountCreationScanner(BaseScanner):
                     f"result did not match success indicators.{request_note}",
                     scanner=self.name,
                 )
+
+            # Correct the stored form's method/action with what actually got
+            # sent, now that we know it — see crawler.py's _guess_method
+            # docstring for why the static HTML guess is never as reliable.
+            # candidate is the same object still referenced inside
+            # ctx.discovered_forms, so this corrects the report's own record.
+            if captured_requests:
+                real_method, real_url = captured_requests[0]
+                candidate.method = real_method.lower()
+                candidate.action = real_url
 
             score = 5.3
             submitted_summary = ", ".join(

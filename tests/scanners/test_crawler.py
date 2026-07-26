@@ -84,9 +84,40 @@ def test_extract_form_tag_with_nameless_placeholder_only_inputs():
 
     assert len(forms) == 1
     assert forms[0].inferred is False
+    assert forms[0].method == "post"
     fields_by_name = {f.name: f for f in forms[0].fields}
     assert fields_by_name["votre@email.com"].selector == '[placeholder="votre@email.com"]'
     assert fields_by_name["********"].type == "password"
+
+
+def test_form_tag_with_password_and_no_method_attribute_guessed_as_post():
+    """Real-world regression: a form's own <form> tag frequently has no
+    `method` attribute at all when a JS framework intercepts its submit
+    event entirely (fetch/XHR call decides the real method) — trusting
+    HTML/HTTP's technical GET default there is misleading for anything
+    that's clearly a login/register-style form."""
+    html = """
+    <html><body>
+        <form><input name="email" type="email"><input name="password" type="password"></form>
+    </body></html>
+    """
+    _, forms = _extract_links_and_forms(html, "https://target.test/login", "target.test")
+    assert forms[0].method == "post"
+
+
+def test_form_tag_without_password_and_no_method_defaults_to_get():
+    """No password field is a weaker signal — default to the HTML/HTTP
+    spec's own GET default rather than guessing, since a lone text/email
+    field could plausibly be a GET-based search/filter form."""
+    html = '<html><body><form><input name="q" type="text"></form></body></html>'
+    _, forms = _extract_links_and_forms(html, "https://target.test/search", "target.test")
+    assert forms[0].method == "get"
+
+
+def test_form_tag_explicit_method_attribute_always_respected():
+    html = '<html><body><form method="get"><input name="email" type="email"><input name="password" type="password"></form></body></html>'
+    _, forms = _extract_links_and_forms(html, "https://target.test/login", "target.test")
+    assert forms[0].method == "get"
 
 
 def test_extract_infers_form_from_loose_password_input_without_form_tag():

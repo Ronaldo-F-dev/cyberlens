@@ -189,7 +189,7 @@ def _extract_links_and_forms(
 
     forms: list[DiscoveredForm] = []
     for form_tag in soup.find_all("form"):
-        method = (form_tag.get("method") or "get").strip().lower()
+        method_attr = (form_tag.get("method") or "").strip().lower()
         action = urljoin(page_url, form_tag.get("action") or page_url)
         fields = []
         for field_tag in form_tag.find_all(["input", "textarea", "select"]):
@@ -202,6 +202,7 @@ def _extract_links_and_forms(
             )
         if not fields:
             continue
+        method = method_attr or _guess_method(fields)
         forms.append(DiscoveredForm(page_url=page_url, action=action, method=method, fields=fields))
 
     inferred = _extract_inferred_form(soup, page_url)
@@ -209,6 +210,26 @@ def _extract_links_and_forms(
         forms.append(inferred)
 
     return links, forms
+
+
+def _guess_method(fields: list[FormField]) -> str:
+    """Best-effort guess for a <form> with no explicit `method` attribute.
+
+    HTML/HTTP's own default in that case is GET, but that default is
+    essentially meaningless for a JS-framework form whose submit event is
+    entirely intercepted (preventDefault() + a fetch/XHR call decides the
+    real method, not the <form> tag) — which describes most modern
+    login/register/contact forms. A password field is the strongest
+    available signal: no legitimate form design ever puts a password into
+    a URL query string, so a form with one is submitted via POST in
+    practice essentially always, native or JS-driven. Forms without one
+    keep the HTML-spec default, since there's no comparably reliable
+    signal to override it with (a lone email/text field could just as
+    plausibly be a GET-based search/filter as a POST-based submission).
+    """
+    if any(field.type == "password" for field in fields):
+        return "post"
+    return "get"
 
 
 _MEANINGFUL_INPUT_TYPES = frozenset(
