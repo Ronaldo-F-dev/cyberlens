@@ -31,13 +31,15 @@ from rich.progress import (
     TextColumn,
     TimeElapsedColumn,
 )
+from rich.prompt import Prompt
 from rich.table import Table
 
 from cyberlens import __version__
-from cyberlens.core.ai_summary import generate_executive_summary, translate_findings
+from cyberlens.core.ai_summary import PROVIDERS, generate_executive_summary, set_key, translate_findings
 from cyberlens.core.engine import ALL_SCANNERS, run_scan
 from cyberlens.core.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from cyberlens.core.models import ScanResult
+from cyberlens.core.whois_lookup import lookup_domain
 from cyberlens.local.engine import ALL_LOCAL_SCANNERS, run_local_scan
 from cyberlens.reporting.generator import generate_report
 
@@ -133,6 +135,82 @@ def install_browsers(
         sys.argv = original_argv
 
     console.print("[bold green]Done.[/bold green]")
+
+
+@app.command("configure")
+def configure(
+    provider: str = typer.Option(
+        None,
+        "--provider",
+        help=f"One of: {', '.join(PROVIDERS)} — otherwise, an interactive choice is prompted.",
+    ),
+    key: str = typer.Option(
+        None,
+        "--key",
+        help="The API key itself — otherwise, a hidden interactive prompt is used. Never pass "
+        "this on a shared machine (it would end up in shell history); prefer the interactive "
+        "prompt there.",
+    ),
+) -> None:
+    """Store an AI-provider API key in ~/.cyberlens/config.env, so `cyberlens scan`'s AI
+    executive summary is configured without hand-editing a file.
+
+    Interactive by default: choose a provider, then paste the key (hidden input). Both
+    --provider/--key accept being set non-interactively (e.g. from a script), but the key is
+    still better left to the prompt outside of automation, for the shell-history reason above.
+    """
+    if provider is None:
+        console.print("[bold]Which provider do you want to configure?[/bold]\n")
+        for slug, (_, label) in PROVIDERS.items():
+            console.print(f"  [cyan]{slug}[/cyan] — {label}")
+        console.print()
+        provider = Prompt.ask("Provider", console=console, choices=list(PROVIDERS), default="openrouter")
+
+    if provider not in PROVIDERS:
+        console.print(f"[red]Unknown provider: {provider!r}. Available: {', '.join(PROVIDERS)}.[/red]")
+        raise typer.Exit(code=1)
+
+    env_var, label = PROVIDERS[provider]
+
+    if key is None:
+        key = typer.prompt(f"API key for {label}", hide_input=True)
+    key = key.strip()
+
+    if not key:
+        console.print("[red]Empty key — nothing was saved.[/red]")
+        raise typer.Exit(code=1)
+
+    path = set_key(env_var, key)
+    console.print(f"\n[bold green]✓[/bold green] {env_var} saved to {path}")
+    console.print("[dim]This file is restricted to your user only (chmod 600) — never share or commit it.[/dim]")
+
+
+@app.command("whois")
+def whois_command(
+    domain: str = typer.Argument(..., help="Domain name to look up, e.g. example.com"),
+) -> None:
+    """Look up just the registrar and registrant/owner of a domain name via WHOIS.
+
+    No authorization confirmation needed (unlike `scan`) — a WHOIS query is a normal,
+    non-intrusive lookup against a public directory service, the same category as a DNS
+    lookup. Best-effort: WHOIS response formats vary per registry with no common schema,
+    and most gTLD registrations show a redacted/proxied owner by default since ICANN's
+    2018 privacy policy — an empty "Owner" field usually means that, not a failed lookup.
+    """
+    try:
+        summary = asyncio.run(lookup_domain(domain))
+    except Exception as exc:
+        console.print(f"[red]WHOIS lookup failed: {exc}[/red]")
+        raise typer.Exit(code=1)
+
+    table = Table(title=f"WHOIS — {summary.domain}")
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("Registrar", summary.registrar or "[dim]not found[/dim]")
+    table.add_row("Owner", summary.owner or "[dim]not available (often redacted for privacy)[/dim]")
+    if summary.whois_server:
+        table.add_row("WHOIS server queried", summary.whois_server)
+    console.print(table)
 
 
 @app.command("inspect")

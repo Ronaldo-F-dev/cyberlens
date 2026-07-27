@@ -307,6 +307,82 @@ def test_install_browsers_invokes_playwright_cli(monkeypatch):
     assert captured_argv == [["playwright", "install", "chromium", "firefox"]]
 
 
+def test_configure_interactive_flow_writes_key(monkeypatch):
+    captured = {}
+
+    def fake_set_key(env_var, value):
+        captured["env_var"] = env_var
+        captured["value"] = value
+        return "/fake/.cyberlens/config.env"
+
+    monkeypatch.setattr(cli_module, "set_key", fake_set_key)
+
+    result = runner.invoke(app, ["configure"], input="vercel\nmy-secret-key\n")
+
+    assert result.exit_code == 0, result.output
+    assert captured == {"env_var": "VERCEL_AI_GATEWAY_API_KEY", "value": "my-secret-key"}
+    assert "my-secret-key" not in result.output
+
+
+def test_configure_with_flags_skips_prompts(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        cli_module, "set_key", lambda env_var, value: captured.update(env_var=env_var, value=value) or "/fake/path"
+    )
+
+    result = runner.invoke(app, ["configure", "--provider", "openrouter", "--key", "abc123"])
+
+    assert result.exit_code == 0, result.output
+    assert captured == {"env_var": "OPENROUTER_API_KEY", "value": "abc123"}
+
+
+def test_configure_rejects_unknown_provider(monkeypatch):
+    monkeypatch.setattr(cli_module, "set_key", lambda *a: (_ for _ in ()).throw(AssertionError("should not be called")))
+
+    result = runner.invoke(app, ["configure", "--provider", "bogus", "--key", "abc123"])
+
+    assert result.exit_code == 1
+    assert "Unknown provider" in result.output
+
+
+def test_configure_rejects_empty_key(monkeypatch):
+    monkeypatch.setattr(cli_module, "set_key", lambda *a: (_ for _ in ()).throw(AssertionError("should not be called")))
+
+    result = runner.invoke(app, ["configure", "--provider", "vercel", "--key", "   "])
+
+    assert result.exit_code == 1
+    assert "Empty key" in result.output
+
+
+def test_whois_prints_registrar_and_owner(monkeypatch):
+    async def fake_lookup_domain(domain):
+        from cyberlens.core.whois_lookup import WhoisSummary
+
+        return WhoisSummary(
+            domain=domain, registrar="NameCheap, Inc.", owner="Acme Corp", whois_server="whois.verisign-grs.com", raw=""
+        )
+
+    monkeypatch.setattr(cli_module, "lookup_domain", fake_lookup_domain)
+
+    result = runner.invoke(app, ["whois", "example.com"])
+
+    assert result.exit_code == 0, result.output
+    assert "NameCheap" in result.output
+    assert "Acme Corp" in result.output
+
+
+def test_whois_handles_lookup_failure(monkeypatch):
+    async def fake_lookup_domain(domain):
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(cli_module, "lookup_domain", fake_lookup_domain)
+
+    result = runner.invoke(app, ["whois", "example.com"])
+
+    assert result.exit_code == 1
+    assert "WHOIS lookup failed" in result.output
+
+
 def test_install_browsers_rejects_unknown_engine():
     result = runner.invoke(app, ["install-browsers", "--engines", "not-a-browser"])
 

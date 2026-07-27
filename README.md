@@ -75,10 +75,14 @@ VERCEL_AI_GATEWAY_API_KEY=...   # fallback service (optional)
 
 Two ways to set them, either works:
 
-- **`~/.cyberlens/config.env`** — a fixed path, the same regardless of which directory
-  you run `cyberlens` from or which package you installed it with (deb/exe/dmg/snap/pip).
-  Create the file yourself with the lines above; it's the recommended place for a
-  globally installed CLI.
+- **`cyberlens configure`** — interactive: pick a provider, paste the key (hidden input),
+  and it's written to `~/.cyberlens/config.env` for you (created with `chmod 600`, since it
+  holds a secret). Also scriptable non-interactively: `cyberlens configure --provider
+  openrouter --key sk-...` (prefer the interactive prompt on a shared machine — a `--key`
+  argument ends up in shell history).
+- **`~/.cyberlens/config.env`** by hand — a fixed path, the same regardless of which
+  directory you run `cyberlens` from or which package you installed it with
+  (deb/exe/dmg/snap/pip). `cyberlens configure` just automates writing to this same file.
 - A local `.env` file in the current directory — see `.env.example`; convenient when
   developing from a checkout of this repo, but only picked up when you happen to run
   `cyberlens` from that same directory.
@@ -181,6 +185,23 @@ serves different content to an automated browser than to a human's.
 ```bash
 cyberlens inspect https://example.com/login --output-dir ./debug
 ```
+
+### Looking up a domain's registrar and owner
+
+`cyberlens whois <domain>` runs a plain WHOIS lookup (no bundled dependency — a minimal
+client implemented directly against the WHOIS protocol, RFC 3912) and prints just the
+registrar and registrant/owner, instead of the full raw record:
+
+```bash
+cyberlens whois example.com
+```
+
+No `--confirm-authorized` needed — unlike `scan`, a WHOIS query is a normal, non-intrusive
+lookup against a public directory service (the same category as a DNS lookup), not a
+probe against the domain's actual application. Best-effort: WHOIS output isn't
+standardized across registries, and most gTLD registrations show a redacted/proxied owner
+by default since ICANN's 2018 privacy policy — an empty "Owner" usually means that, not a
+failed lookup.
 
 ### Scanning a local project instead of a live URL
 

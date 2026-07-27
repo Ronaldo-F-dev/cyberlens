@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -39,8 +40,43 @@ from cyberlens.core.models import Finding, PassedControl, ScanResult
 
 CONFIG_FILE = Path.home() / ".cyberlens" / "config.env"
 
+# Provider slug -> (env var name, human-readable label) - the source of
+# truth for `cyberlens configure` (cli.py) as well as for anyone reading
+# this module to see what's actually supported.
+PROVIDERS: dict[str, tuple[str, str]] = {
+    "openrouter": ("OPENROUTER_API_KEY", "OpenRouter (primary key)"),
+    "openrouter-2": ("OPENROUTER_API_KEY_1", "OpenRouter (fallback key 1)"),
+    "openrouter-3": ("OPENROUTER_API_KEY_2", "OpenRouter (fallback key 2)"),
+    "vercel": ("VERCEL_AI_GATEWAY_API_KEY", "Vercel AI Gateway"),
+}
+
 load_dotenv()
 load_dotenv(CONFIG_FILE)
+
+
+def set_key(env_var: str, value: str) -> Path:
+    """Create/update `CONFIG_FILE`, setting `env_var=value` - preserving
+    every other line already in the file, updating in place if `env_var`
+    is already set rather than appending a duplicate.
+
+    Restricts the file (and its parent directory) to owner-only access
+    (chmod 600/700) since it holds secrets, same as e.g. `~/.ssh`.
+    """
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    lines = CONFIG_FILE.read_text().splitlines() if CONFIG_FILE.exists() else []
+    prefix = f"{env_var}="
+    for i, line in enumerate(lines):
+        if line.startswith(prefix):
+            lines[i] = f"{env_var}={value}"
+            break
+    else:
+        lines.append(f"{env_var}={value}")
+
+    CONFIG_FILE.write_text("\n".join(lines) + "\n")
+    CONFIG_FILE.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    CONFIG_FILE.parent.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+    return CONFIG_FILE
 
 _OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 _VERCEL_BASE_URL = "https://ai-gateway.vercel.sh/v1"

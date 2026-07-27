@@ -5,6 +5,7 @@ client factory that plays back a scripted sequence of successes/failures.
 """
 
 import json
+import stat as stat_module
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from cyberlens.core import ai_summary
@@ -159,6 +160,49 @@ def test_duplicate_keys_across_env_vars_not_tried_twice(monkeypatch):
 
 def test_config_file_is_a_fixed_path_under_home():
     assert ai_summary.CONFIG_FILE == ai_summary.Path.home() / ".cyberlens" / "config.env"
+
+
+def test_set_key_creates_file_with_restrictive_permissions(monkeypatch, tmp_path):
+    config_file = tmp_path / ".cyberlens" / "config.env"
+    monkeypatch.setattr(ai_summary, "CONFIG_FILE", config_file)
+
+    path = ai_summary.set_key("OPENROUTER_API_KEY", "sk-test-123")
+
+    assert path == config_file
+    assert config_file.read_text() == "OPENROUTER_API_KEY=sk-test-123\n"
+    assert stat_module.S_IMODE(config_file.stat().st_mode) == stat_module.S_IRUSR | stat_module.S_IWUSR
+
+
+def test_set_key_updates_existing_key_in_place_preserving_others(monkeypatch, tmp_path):
+    config_file = tmp_path / ".cyberlens" / "config.env"
+    config_file.parent.mkdir(parents=True)
+    config_file.write_text("OPENROUTER_API_KEY=old-key\nVERCEL_AI_GATEWAY_API_KEY=vkey\n")
+    monkeypatch.setattr(ai_summary, "CONFIG_FILE", config_file)
+
+    ai_summary.set_key("OPENROUTER_API_KEY", "new-key")
+
+    lines = config_file.read_text().splitlines()
+    assert "OPENROUTER_API_KEY=new-key" in lines
+    assert "VERCEL_AI_GATEWAY_API_KEY=vkey" in lines
+    assert len(lines) == 2
+
+
+def test_set_key_appends_when_key_not_already_present(monkeypatch, tmp_path):
+    config_file = tmp_path / ".cyberlens" / "config.env"
+    config_file.parent.mkdir(parents=True)
+    config_file.write_text("OPENROUTER_API_KEY=existing\n")
+    monkeypatch.setattr(ai_summary, "CONFIG_FILE", config_file)
+
+    ai_summary.set_key("VERCEL_AI_GATEWAY_API_KEY", "vkey")
+
+    lines = config_file.read_text().splitlines()
+    assert "OPENROUTER_API_KEY=existing" in lines
+    assert "VERCEL_AI_GATEWAY_API_KEY=vkey" in lines
+
+
+def test_providers_map_to_documented_env_vars():
+    assert ai_summary.PROVIDERS["openrouter"][0] == "OPENROUTER_API_KEY"
+    assert ai_summary.PROVIDERS["vercel"][0] == "VERCEL_AI_GATEWAY_API_KEY"
 
 
 def test_key_from_fixed_config_file_is_picked_up(monkeypatch, tmp_path):
