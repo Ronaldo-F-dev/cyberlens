@@ -203,6 +203,12 @@ standardized across registries, and most gTLD registrations show a redacted/prox
 by default since ICANN's 2018 privacy policy — an empty "Owner" usually means that, not a
 failed lookup.
 
+The same lookup also runs automatically as part of every `cyberlens scan` (folded into
+the `recon` module, so it's included in `--full` too) — registrar/owner show up in the
+report's technical info table (as `whois_registrar`/`whois_owner`) and as a passed
+control whenever they're found. `cyberlens whois <domain>` remains useful on its own for
+a quick one-off lookup without running a whole scan.
+
 ### Scanning a local project instead of a live URL
 
 `cyberlens scan-local` runs a separate set of checks directly against a project's source
@@ -222,7 +228,7 @@ since scanning your own local files carries none of the risk `scan` guards again
 
 | Module | Checks |
 |---|---|
-| `recon` | DNS records, resolved IP, server banner |
+| `recon` | DNS records, resolved IP, WHOIS registrar/owner, server banner |
 | `headers` | CSP/HSTS/Permissions-Policy/COOP/COEP/CORP/X-Content-Type-Options presence, clickjacking protection, cookie flags (HttpOnly/Secure/SameSite), Cache-Control: no-store on session-bearing responses, CORS misconfiguration, X-Powered-By, deprecated X-XSS-Protection |
 | `tls` | Protocol version, weak cipher suite (best-effort), certificate expiry, plaintext-HTTP detection |
 | `discovery` | Common sensitive paths (`/docs`, `/swagger`, `/.env`, `/.git/config`, `/admin`, source maps, dependency lockfiles, ...), directory-listing detection, OpenAPI/Swagger schema parsing, GraphQL introspection, HTTP TRACE method, dangerous HTTP methods (PUT/DELETE/CONNECT) advertised via `OPTIONS`, `robots.txt` internal-path disclosure |
