@@ -7,11 +7,21 @@ the caller (cli.py) falls back to the report template's existing static
 summary paragraph if every attempt fails, so a flaky provider never
 blocks a scan.
 
-API keys are read from environment variables only (see README) — never
-hardcode a key anywhere in this codebase. `OPENROUTER_API_KEY` is the
-intended long-term path once end users bring their own key;
-`OPENROUTER_API_KEY_1`/`_2` and `VERCEL_AI_GATEWAY_API_KEY` are additional
-fallback keys/services tried after it.
+API keys are read from environment variables — never hardcode a key
+anywhere in this codebase. `OPENROUTER_API_KEY` is the intended long-term
+path once end users bring their own key; `OPENROUTER_API_KEY_1`/`_2` and
+`VERCEL_AI_GATEWAY_API_KEY` are additional fallback keys/services tried
+after it.
+
+Two ways to set them, both loaded via `load_dotenv` (which never
+overrides a variable already set in the real environment):
+- A `.env` file in the current directory — convenient for local
+  development, but "current directory" is meaningless for a globally
+  installed CLI invoked from anywhere.
+- `~/.cyberlens/config.env` — a fixed, tool-imposed path (see
+  `CONFIG_FILE` below) so end users have exactly one place to put keys
+  regardless of which directory they run `cyberlens scan` from, or which
+  packaging format (deb/exe/dmg/snap/pip) they installed it with.
 """
 
 from __future__ import annotations
@@ -19,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 
 from dotenv import load_dotenv
 from openai import APIError, AsyncOpenAI
@@ -26,7 +37,10 @@ from openai import APIError, AsyncOpenAI
 from cyberlens.core.i18n import DEFAULT_LANGUAGE
 from cyberlens.core.models import Finding, PassedControl, ScanResult
 
+CONFIG_FILE = Path.home() / ".cyberlens" / "config.env"
+
 load_dotenv()
+load_dotenv(CONFIG_FILE)
 
 _OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 _VERCEL_BASE_URL = "https://ai-gateway.vercel.sh/v1"
@@ -110,7 +124,7 @@ async def generate_executive_summary(
     """
     attempts = _build_attempts()
     if not attempts:
-        return None, "no AI provider configured (set OPENROUTER_API_KEY — see README)"
+        return None, "no AI provider configured (set OPENROUTER_API_KEY, or add it to ~/.cyberlens/config.env — see README)"
 
     prompt = build_prompt(result, language=language)
     last_error = "no attempts made"
@@ -228,7 +242,7 @@ async def translate_findings(
 
     attempts = _build_attempts()
     if not attempts:
-        return False, "no AI provider configured (set OPENROUTER_API_KEY — see README)"
+        return False, "no AI provider configured (set OPENROUTER_API_KEY, or add it to ~/.cyberlens/config.env — see README)"
 
     prompt = _build_translation_prompt(items, language)
     last_error = "no attempts made"

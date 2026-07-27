@@ -64,8 +64,7 @@ playwright install chromium firefox webkit
 ### AI executive summary (optional)
 
 The executive summary section of the report can be written by an LLM instead of the
-static template paragraph. Set at least one of these environment variables (e.g. in a
-local `.env` file — see `.env.example`; never commit real keys):
+static template paragraph. Set at least one of these:
 
 ```bash
 OPENROUTER_API_KEY=...          # your own OpenRouter key — tried first
@@ -73,6 +72,19 @@ OPENROUTER_API_KEY_1=...        # fallback key 1 (optional)
 OPENROUTER_API_KEY_2=...        # fallback key 2 (optional)
 VERCEL_AI_GATEWAY_API_KEY=...   # fallback service (optional)
 ```
+
+Two ways to set them, either works:
+
+- **`~/.cyberlens/config.env`** — a fixed path, the same regardless of which directory
+  you run `cyberlens` from or which package you installed it with (deb/exe/dmg/snap/pip).
+  Create the file yourself with the lines above; it's the recommended place for a
+  globally installed CLI.
+- A local `.env` file in the current directory — see `.env.example`; convenient when
+  developing from a checkout of this repo, but only picked up when you happen to run
+  `cyberlens` from that same directory.
+
+Never commit real keys in either case. A real environment variable (`export
+OPENROUTER_API_KEY=...`) always takes precedence over both files.
 
 Each configured OpenRouter key is tried across three free models
 (`poolside/laguna-s-2.1:free`, `poolside/laguna-xs-2.1:free`, `openai/gpt-oss-20b:free`)

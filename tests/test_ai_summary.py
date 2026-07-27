@@ -157,6 +157,35 @@ def test_duplicate_keys_across_env_vars_not_tried_twice(monkeypatch):
     assert len(attempts) == 3  # one entry per model, not duplicated per env var
 
 
+def test_config_file_is_a_fixed_path_under_home():
+    assert ai_summary.CONFIG_FILE == ai_summary.Path.home() / ".cyberlens" / "config.env"
+
+
+def test_key_from_fixed_config_file_is_picked_up(monkeypatch, tmp_path):
+    _clear_all_keys(monkeypatch)
+    config_file = tmp_path / "config.env"
+    config_file.write_text("OPENROUTER_API_KEY=from-config-file\n")
+
+    ai_summary.load_dotenv(config_file)
+
+    attempts = ai_summary._build_attempts()
+    keys_used = {key for _, key, _, _ in attempts}
+    assert keys_used == {"from-config-file"}
+
+
+def test_real_env_var_takes_precedence_over_config_file(monkeypatch, tmp_path):
+    _clear_all_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "from-real-env")
+    config_file = tmp_path / "config.env"
+    config_file.write_text("OPENROUTER_API_KEY=from-config-file\n")
+
+    ai_summary.load_dotenv(config_file)  # load_dotenv never overrides a set env var
+
+    attempts = ai_summary._build_attempts()
+    keys_used = {key for _, key, _, _ in attempts}
+    assert keys_used == {"from-real-env"}
+
+
 def test_build_prompt_includes_target_and_top_findings():
     prompt = ai_summary.build_prompt(_sample_result())
 
