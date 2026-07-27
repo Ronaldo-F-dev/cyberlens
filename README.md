@@ -249,7 +249,7 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `lfi` | Local File Inclusion / path traversal: injects a couple of `../` depth/filter-bypass variants into every discovered GET parameter/form field, confirmed only via the same unmistakable `/etc/passwd` disclosure marker `xxe` uses — GET-only, no `--active-forms` gate |
 | `ssrf` | Server-Side Request Forgery: injects the cloud metadata service address (`169.254.169.254`) into GET parameters that look like they accept a URL (by name or by their current value), confirmed only via distinctive real metadata content in the response (near-zero false-positive bar, deliberately no blind/timing heuristic) — GET-only, no `--active-forms` gate |
 | `sri` | Missing Subresource Integrity (`integrity` attribute) on externally-hosted `<script>`/`<link rel=stylesheet>` tags, across pages the crawler discovered |
-| `csrf` | Flags discovered POST forms with no field that looks like an anti-CSRF token — passive, never submits anything |
+| `csrf` | Flags discovered POST forms with no field that looks like an anti-CSRF token — passive and structural by default. With both `--active-forms` and `--auth-username`, actively resolves the heuristic instead: submits the form once normally, once with a forged foreign Origin/Referer, and confirms the missing token is really exploitable only if both are accepted identically |
 | `email_security` | SPF record present/not wide-open (`+all`), DMARC present and enforced (not `p=none`), best-effort DKIM check against common selector names |
 | `waf` | Detects a WAF/CDN in front of the target via response header/cookie signatures (Cloudflare, Akamai, Sucuri, Imperva, Fastly, ...) plus an active probe (does a malicious-looking request get blocked differently than a benign one?) — informational, not a vulnerability by itself |
 | `infra_exposure` | Common exposed infrastructure/admin services reachable from the target host: Elasticsearch, Kibana, Grafana, Prometheus, RabbitMQ Management, Docker API, Kubernetes Dashboard, MinIO Console, Jenkins (HTTP fingerprinting), plus real default-credential authentication attempts against Redis, MySQL, and PostgreSQL (mysql_native_password / Postgres MD5-or-cleartext handshakes implemented directly, no DB client dependency), plus an MSSQL reachability-only check (TDS PRELOGIN, no login attempt — see module docstring) — a Finding is only raised on confirmed unauthenticated/default-credential access, never merely because a port is open |
@@ -296,9 +296,10 @@ and requires its own confirmation (or `--confirm-active-forms`), separate from t
 general authorization confirmation. `account_creation` is entirely gated behind
 `--active-forms` (it has no GET-only mode at all, since registering an account is
 inherently a POST) and additionally makes at most one attempt, skipping entirely if the
-form is CAPTCHA-protected. Even with `--active-forms` on, `csrf` still never submits
-anything — see its module docstring for why a meaningful *active* CSRF PoC needs an
-authenticated session this tool doesn't manage.
+form is CAPTCHA-protected. `csrf` only submits anything when **both** `--active-forms`
+and `--auth-username` are given — a meaningful active CSRF PoC needs a real authenticated
+session to forge against, not just permission to send POSTs; with only `--active-forms`
+(no login), it stays passive/structural, same as with neither flag.
 
 **Still out of scope:** mass-assignment probing and time-based blind injection
 (SQLi/command/LDAP — deliberately skipped as too noisy/slow for an automated scan; see

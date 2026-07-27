@@ -73,3 +73,31 @@ def looks_successful(
     if final_url != original_url:
         return True
     return any(marker in body for marker in success_markers)
+
+
+def synthetic_value(name: str, field_type: str, run_id: str) -> str:
+    """A plausible-looking value for a form field, guessed from its name/type.
+
+    Shared by account_creation.py (fills a signup form before clicking
+    submit in a real browser) and csrf.py (builds a raw POST body for its
+    active forgery test) — filling in something that looks real, rather
+    than a placeholder like "test" everywhere, matters for both: a
+    request an app's own validation rejects for looking fake would give a
+    false "protected" reading regardless of which one is asking.
+    """
+    lowered_name = name.lower()
+    lowered_type = field_type.lower()
+
+    if lowered_type == "email" or "email" in lowered_name or "e-mail" in lowered_name:
+        return f"cyberlens-test-{run_id}@example.com"
+    if lowered_type == "password" or "pass" in lowered_name:
+        return "CyberLens-Test-9f3a!"
+    if lowered_type in ("checkbox", "radio"):
+        return "on"
+    if "phone" in lowered_name or "tel" in lowered_name:
+        return "0000000000"
+    if "user" in lowered_name and "pass" not in lowered_name:
+        return f"cyberlens_test_{run_id}"
+    if "name" in lowered_name:
+        return "CyberLens Test User"
+    return "test"

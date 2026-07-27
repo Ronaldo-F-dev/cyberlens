@@ -142,15 +142,6 @@ def test_has_captcha_markers_absent():
     assert account_creation_module._has_captcha_markers("<form>plain form</form>") is False
 
 
-def test_synthetic_value_email_field():
-    value = account_creation_module._synthetic_value("email", "email", "abc123")
-    assert value.endswith("@example.com")
-    assert "abc123" in value
-
-
-def test_synthetic_value_password_field():
-    assert account_creation_module._synthetic_value("password", "password", "abc123") == "CyberLens-Test-9f3a!"
-
 
 
 

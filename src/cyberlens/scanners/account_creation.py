@@ -35,7 +35,12 @@ import uuid
 from playwright.async_api import async_playwright
 
 from cyberlens.core.cvss import severity_from_score
-from cyberlens.core.form_interaction import field_selector, find_submit_control, looks_successful
+from cyberlens.core.form_interaction import (
+    field_selector,
+    find_submit_control,
+    looks_successful,
+    synthetic_value,
+)
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.core.patterns import mask
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
@@ -164,7 +169,7 @@ class AccountCreationScanner(BaseScanner):
                 try:
                     if await locator.count() == 0:
                         continue
-                    value = _synthetic_value(field.name, field.type, run_id)
+                    value = synthetic_value(field.name, field.type, run_id)
                     if field.type in ("checkbox", "radio"):
                         await locator.check(timeout=_ACTION_TIMEOUT_MS)
                     else:
@@ -282,25 +287,6 @@ def _looks_like_registration_form(form) -> bool:
 def _has_captcha_markers(html: str) -> bool:
     lowered = html.lower()
     return any(marker in lowered for marker in _CAPTCHA_MARKERS)
-
-
-def _synthetic_value(name: str, field_type: str, run_id: str) -> str:
-    lowered_name = name.lower()
-    lowered_type = field_type.lower()
-
-    if lowered_type == "email" or "email" in lowered_name or "e-mail" in lowered_name:
-        return f"cyberlens-test-{run_id}@example.com"
-    if lowered_type == "password" or "pass" in lowered_name:
-        return "CyberLens-Test-9f3a!"
-    if lowered_type in ("checkbox", "radio"):
-        return "on"
-    if "phone" in lowered_name or "tel" in lowered_name:
-        return "0000000000"
-    if "user" in lowered_name and "pass" not in lowered_name:
-        return f"cyberlens_test_{run_id}"
-    if "name" in lowered_name:
-        return "CyberLens Test User"
-    return "test"
 
 
 def _looks_successful(final_html: str, final_url: str, original_url: str) -> bool:
