@@ -93,3 +93,34 @@ async def test_osv_lookup_failure_handled_gracefully(tmp_path):
 
     assert not output.findings
     assert any(c.label == "OSV.dev lookup skipped" for c in output.passed_controls)
+
+
+async def test_requirements_txt_with_only_version_ranges_reported_not_missing(tmp_path):
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text("fastapi>=0.115,<1.0\nuvicorn[standard]>=0.30,<1.0\n")
+
+    async with httpx.AsyncClient() as client:
+        ctx = LocalScanContext(root=tmp_path, files=[requirements], client=client)
+        output = await DependencyScanner().run(ctx)
+
+    assert not output.findings
+    assert not any(c.label == "No recognized dependency manifest found" for c in output.passed_controls)
+    unpinned_control = next(c for c in output.passed_controls if c.label == "Some dependencies aren't exactly pinned")
+    assert "fastapi" in unpinned_control.detail
+    assert "uvicorn" in unpinned_control.detail
+
+
+@respx.mock
+async def test_requirements_txt_mixing_exact_pin_and_range(tmp_path):
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text("requests==2.31.0\nfastapi>=0.115,<1.0\n")
+    respx.post(OSV_BATCH_URL).mock(return_value=httpx.Response(200, json={"results": [{}]}))
+
+    async with httpx.AsyncClient() as client:
+        ctx = LocalScanContext(root=tmp_path, files=[requirements], client=client)
+        output = await DependencyScanner().run(ctx)
+
+    assert any(c.label == "No known-vulnerable dependencies" for c in output.passed_controls)
+    unpinned_control = next(c for c in output.passed_controls if c.label == "Some dependencies aren't exactly pinned")
+    assert "fastapi" in unpinned_control.detail
+    assert "requests" not in unpinned_control.detail

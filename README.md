@@ -266,7 +266,7 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `env_exposure` | A `.env`-style file present at the project root but not excluded by `.gitignore` |
 | `dangerous_js` | `eval()`, `new Function()`, direct `innerHTML` assignment, `dangerouslySetInnerHTML`, `document.write()`, and `child_process.exec()`/`execSync()` usage in JS/TS/JSX/TSX/Vue source |
 | `local_sri` | Same missing-SRI check as `sri`, but against local HTML files — no network |
-| `dependencies` | Parses `package-lock.json`/`requirements.txt`/`Pipfile.lock`/`composer.lock` and checks each package version against the public [OSV.dev](https://osv.dev) advisory database — the only network traffic any local scanner sends, and only about public package metadata, never your code |
+| `dependencies` | Parses `package-lock.json`/`requirements.txt`/`Pipfile.lock`/`composer.lock` and checks each package version against the public [OSV.dev](https://osv.dev) advisory database — the only network traffic any local scanner sends, and only about public package metadata, never your code. Lockfiles always resolve to an exact version; a `requirements.txt` entry with a range (`fastapi>=0.115,<1.0`) or no specifier at all can't be — reported separately as "present but not exactly pinned" rather than silently skipped |
 
 **Multi-browser testing.** `storage`/`clickjacking`/`xss` run their checks across every
 Playwright engine you have installed (Chromium/Firefox/WebKit), not just one. A protection

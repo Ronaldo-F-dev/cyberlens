@@ -7,6 +7,14 @@ Parses package-lock.json (npm), requirements.txt (pip), Pipfile.lock
 (pipenv), and composer.lock (PHP/Composer). Skips yarn.lock/pnpm-lock.yaml:
 both use bespoke non-JSON formats that would need a dedicated parser, left
 as a future addition.
+
+requirements.txt specifically only yields a checkable package for an
+*exact* pin (`name==1.2.3`) — OSV's query needs one specific version, and
+a range (`name>=1.2,<2.0`) or a bare name with no specifier at all doesn't
+tell us which version is actually installed. Those still get parsed (so
+the file isn't wrongly reported as if it didn't exist at all, which it
+used to be before this was fixed) and are surfaced separately as
+"present but not exactly pinned", rather than silently dropped.
 """
 
 from __future__ import annotations
@@ -22,7 +30,8 @@ from cyberlens.local.base import LocalBaseScanner, LocalScanContext, LocalScanne
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 MAX_PACKAGES = 300
 
-_REQUIREMENTS_LINE = re.compile(r"^([A-Za-z0-9._-]+)\s*==\s*([A-Za-z0-9._+-]+)")
+_EXACT_PIN_RE = re.compile(r"^([A-Za-z0-9._-]+)\s*==\s*([A-Za-z0-9._+-]+)")
+_PACKAGE_NAME_RE = re.compile(r"^([A-Za-z0-9._-]+)")
 
 
 class DependencyScanner(LocalBaseScanner):
@@ -30,9 +39,9 @@ class DependencyScanner(LocalBaseScanner):
 
     async def run(self, ctx: LocalScanContext) -> LocalScannerOutput:
         output = LocalScannerOutput()
-        packages = _collect_packages(ctx)
+        packages, unpinned = _collect_packages(ctx)
 
-        if not packages:
+        if not packages and not unpinned:
             output.passed_controls.append(
                 PassedControl(
                     label="No recognized dependency manifest found",
@@ -41,6 +50,23 @@ class DependencyScanner(LocalBaseScanner):
                     scanner=self.name,
                 )
             )
+            return output
+
+        if unpinned:
+            names = ", ".join(sorted({name for name, _manifest in unpinned}))
+            output.passed_controls.append(
+                PassedControl(
+                    label="Some dependencies aren't exactly pinned",
+                    detail=f"{len(unpinned)} package(s) in requirements.txt specify a version "
+                    f"range or no version at all ({names}), so the exact installed version "
+                    "can't be determined from this file alone — not checked against OSV.dev. "
+                    "Freeze exact versions (`pip freeze > requirements.txt`, or a lockfile "
+                    "tool like pip-tools/Poetry) for precise vulnerability checking.",
+                    scanner=self.name,
+                )
+            )
+
+        if not packages:
             return output
 
         truncated = len(packages) > MAX_PACKAGES
@@ -111,19 +137,31 @@ class DependencyScanner(LocalBaseScanner):
         return output
 
 
-def _collect_packages(ctx: LocalScanContext) -> list[tuple[str, str, str, str]]:
-    """Returns a list of (name, version, osv_ecosystem, source_manifest)."""
+def _collect_packages(
+    ctx: LocalScanContext,
+) -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str]]]:
+    """Returns (packages, unpinned) — packages is (name, version, osv_ecosystem,
+    source_manifest) for everything with an exact resolved version; unpinned is
+    (name, source_manifest) for requirements.txt entries with no exact pin, which
+    can't be looked up against OSV at all. Lockfiles (package-lock.json,
+    Pipfile.lock, composer.lock) always resolve to one exact version by
+    definition, so only requirements.txt (a manifest, not a lockfile) ever
+    produces an unpinned entry.
+    """
     packages: list[tuple[str, str, str, str]] = []
+    unpinned: list[tuple[str, str]] = []
     for path in ctx.files:
         if path.name == "package-lock.json":
             packages.extend(_parse_package_lock(path))
         elif path.name == "requirements.txt":
-            packages.extend(_parse_requirements_txt(path))
+            pinned, loose = _parse_requirements_txt(path)
+            packages.extend(pinned)
+            unpinned.extend(loose)
         elif path.name == "Pipfile.lock":
             packages.extend(_parse_pipfile_lock(path))
         elif path.name == "composer.lock":
             packages.extend(_parse_composer_lock(path))
-    return packages
+    return packages, unpinned
 
 
 def _parse_package_lock(path) -> list[tuple[str, str, str, str]]:
@@ -149,22 +187,37 @@ def _parse_package_lock(path) -> list[tuple[str, str, str, str]]:
     return packages
 
 
-def _parse_requirements_txt(path) -> list[tuple[str, str, str, str]]:
+def _parse_requirements_txt(
+    path,
+) -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str]]]:
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
-        return []
+        return [], []
 
     manifest = str(path)
     packages = []
+    unpinned = []
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or stripped.startswith("-"):
             continue
-        match = _REQUIREMENTS_LINE.match(stripped)
-        if match:
-            packages.append((match.group(1), match.group(2), "PyPI", manifest))
-    return packages
+
+        exact = _EXACT_PIN_RE.match(stripped)
+        if exact:
+            packages.append((exact.group(1), exact.group(2), "PyPI", manifest))
+            continue
+
+        # Not an exact pin: a range (name>=1.2,<2.0), a caret/tilde spec, an
+        # extras marker (name[extra]>=1.2), or just a bare name with nothing
+        # at all. Still record the package name itself (stripping off
+        # whatever comes after it) so it's reported as "present but not
+        # pinned" rather than vanishing as if the file had nothing in it.
+        name = _PACKAGE_NAME_RE.match(stripped)
+        if name:
+            unpinned.append((name.group(1), manifest))
+
+    return packages, unpinned
 
 
 def _parse_pipfile_lock(path) -> list[tuple[str, str, str, str]]:
