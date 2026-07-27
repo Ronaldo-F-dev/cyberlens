@@ -23,6 +23,7 @@ from cyberlens.scanners.discovery import DiscoveryScanner
 from cyberlens.scanners.dns_hardening import DNSHardeningScanner
 from cyberlens.scanners.email_security import EmailSecurityScanner
 from cyberlens.scanners.headers import HeadersScanner
+from cyberlens.scanners.idor import IdorScanner
 from cyberlens.scanners.infra_exposure import InfraExposureScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from cyberlens.scanners.ldap_injection import LDAPInjectionScanner
@@ -66,6 +67,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "dns_hardening": DNSHardeningScanner,
     "param_fuzzing": ParamFuzzingScanner,
     "account_creation": AccountCreationScanner,
+    "idor": IdorScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
@@ -100,6 +102,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "xxe",
         "param_fuzzing",
         "account_creation",
+        "idor",
     ),
 )
 

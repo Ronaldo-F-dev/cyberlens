@@ -37,6 +37,13 @@ class ScanContext:
     starting each context logged out. httpx-based scanners need no such
     wiring — the same cookies/bearer header are set directly on the shared
     `client`, so every request through it is already authenticated.
+
+    `observed_get_requests` is populated by `crawler`'s browser-based fetch,
+    which listens for XHR/fetch GET requests made by each rendered page —
+    the real backend API calls a JS-driven SPA makes, as opposed to the
+    page URLs themselves (often meaningless to test directly for a SPA,
+    since the server returns the same static shell for any client-side
+    route). Consumed by `idor` to find ID-bearing API endpoints to test.
     """
 
     target: str
@@ -49,6 +56,7 @@ class ScanContext:
     authenticated: bool = False
     auth_cookies: list[dict] = field(default_factory=list)
     auth_local_storage: dict[str, str] = field(default_factory=dict)
+    observed_get_requests: list[str] = field(default_factory=list)
 
 
 @dataclass

@@ -13,10 +13,12 @@ reported after scanning a React app. Falls back to a plain HTTP GET
 at all, so the crawler still does something useful without Playwright —
 just without seeing JS-rendered content.
 
-Feeds `ctx.discovered_pages` / `ctx.discovered_forms` (consumed by `xss`) and
-`ctx.discovered_endpoints` (consumed by jwt_auth/secrets/websocket). Bounded
-by MAX_PAGES/MAX_DEPTH so an authorized scan can't turn into an accidental
-crawl-everything/DoS against the target.
+Feeds `ctx.discovered_pages` / `ctx.discovered_forms` (consumed by `xss`),
+`ctx.discovered_endpoints` (consumed by jwt_auth/secrets/websocket), and
+`ctx.observed_get_requests` (real XHR/fetch GET calls observed while
+rendering each page — consumed by `idor`). Bounded by MAX_PAGES/MAX_DEPTH
+so an authorized scan can't turn into an accidental crawl-everything/DoS
+against the target.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ MAX_DEPTH = 3
 _NAV_TIMEOUT_MS = 25_000
 _RENDER_SETTLE_TIMEOUT_MS = 5_000
 _RENDER_SETTLE_FIXED_WAIT_MS = 1_500
+_MAX_OBSERVED_GET_REQUESTS = 200
 
 
 class CrawlerScanner(BaseScanner):
@@ -127,6 +130,7 @@ class CrawlerScanner(BaseScanner):
 
         try:
             page = await context.new_page()
+            page.on("request", lambda req: _observe_get_request(ctx, req))
             response = await page.goto(url, timeout=_NAV_TIMEOUT_MS, wait_until="load")
             if response is None or response.status != 200:
                 return None
@@ -166,6 +170,26 @@ class CrawlerScanner(BaseScanner):
         if "html" not in response.headers.get("content-type", ""):
             return None
         return response.text
+
+
+def _observe_get_request(ctx: ScanContext, request) -> None:
+    """Record a GET XHR/fetch request's URL, for `idor` to test afterward.
+
+    Restricted to resource_type xhr/fetch (not every asset/image/font/script
+    request a page makes) so this captures actual API calls a JS-driven SPA
+    issues, not noise — a plain page URL is frequently meaningless to test
+    directly for a SPA, since the server returns the same static shell for
+    any client-side route regardless of what's in the path.
+    """
+    try:
+        if request.method != "GET" or request.resource_type not in ("xhr", "fetch"):
+            return
+        if len(ctx.observed_get_requests) >= _MAX_OBSERVED_GET_REQUESTS:
+            return
+        if request.url not in ctx.observed_get_requests:
+            ctx.observed_get_requests.append(request.url)
+    except Exception:
+        pass  # a request-listener failure must never abort the crawl itself
 
 
 def _extract_links_and_forms(

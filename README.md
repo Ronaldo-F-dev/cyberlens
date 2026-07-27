@@ -210,7 +210,7 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `secrets` | Known secret patterns (Stripe/AWS/Google/GitHub/Firebase/Slack) leaked in responses, stack traces, internal route leakage in error messages |
 | `websocket` | Socket.IO handshake without auth, CORS wildcard, client-script version disclosure |
 | `storage` | localStorage/sessionStorage holding tokens or secrets, session cookies readable via `document.cookie`, mixed content — requires Playwright |
-| `crawler` | Renders each page in a real (headless Chromium) browser (waiting for network to settle, plus a fixed short delay for pure-JS-timer-driven UI changes) and follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — sees JavaScript-rendered content too (React/Vue SPAs), including forms with no `<form>` tag and fields with no `name` attribute at all (id/placeholder/aria-label used instead, marked `inferred` — see the report's Discovered Forms table); re-crawls automatically after a successful `--auth-username` login, so pages/forms gated behind authentication are discovered too; feeds `xss`/`sri`/`account_creation` and the endpoint-based scanners instead of relying only on a fixed path list |
+| `crawler` | Renders each page in a real (headless Chromium) browser (waiting for network to settle, plus a fixed short delay for pure-JS-timer-driven UI changes) and follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — sees JavaScript-rendered content too (React/Vue SPAs), including forms with no `<form>` tag and fields with no `name` attribute at all (id/placeholder/aria-label used instead, marked `inferred` — see the report's Discovered Forms table); also observes real XHR/fetch GET requests each page makes, feeding `idor`; re-crawls automatically after a successful `--auth-username` login, so pages/forms gated behind authentication are discovered too; feeds `xss`/`sri`/`account_creation`/`idor` and the endpoint-based scanners instead of relying only on a fixed path list |
 | `clickjacking` | Actively embeds the target in a real iframe and confirms whether it renders, instead of only checking header presence — requires Playwright |
 | `xss` | Injects a script payload into every discovered GET query parameter / GET form field and confirms **actual execution** in a real browser (not just string reflection) — requires Playwright |
 | `sqli` | Error-based (DB error signatures) and boolean-based blind (differential response) SQL injection testing on GET inputs always, POST form fields with `--active-forms` |
@@ -226,6 +226,7 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `infra_exposure` | Common exposed infrastructure/admin services reachable from the target host: Elasticsearch, Kibana, Grafana, Prometheus, RabbitMQ Management, Docker API, Kubernetes Dashboard, MinIO Console, Jenkins (HTTP fingerprinting), plus real default-credential authentication attempts against Redis, MySQL, and PostgreSQL (mysql_native_password / Postgres MD5-or-cleartext handshakes implemented directly, no DB client dependency), plus an MSSQL reachability-only check (TDS PRELOGIN, no login attempt — see module docstring) — a Finding is only raised on confirmed unauthenticated/default-credential access, never merely because a port is open |
 | `param_fuzzing` | Boundary/edge-case input validation testing (CWE-20): empty, 5000-char, negative, integer-overflow, null-byte, and unicode/control-character values on every discovered GET parameter/form field, flagging unhandled 5xx errors (especially when a stack trace leaks) that a benign value doesn't trigger — distinct from the injection-specific scanners above, which each target one unsafe sink |
 | `account_creation` | Attempts **one** real registration via a discovered signup form (heuristic match), by actually filling fields and clicking the submit control in a real browser (not an HTTP POST guess) — so it works even on JS-driven forms with no `<form>` tag — and flags if it succeeds with no CAPTCHA/bot-protection challenge — requires `--active-forms`; does not log in or explore the app afterward; submitted email always uses the `example.com` domain (RFC 2606, never delivers real mail) |
+| `idor` | Broken access control / IDOR testing: for each backend API endpoint observed with a numeric resource-ID (via real XHR/fetch GET requests captured during the authenticated crawl — not the page URLs themselves, which are usually meaningless to test directly for a JS-driven SPA), checks whether substituting a neighboring ID returns a distinct, valid-looking response using the *same* authenticated session (CWE-639), and whether the same endpoint is reachable with no session at all (CWE-306) — requires `--auth-username`; GET-only, so needs no `--active-forms` gate; skips UUID-keyed resources (not guessable/adjacent the way a sequential integer is) |
 
 ### Local-scan modules (`cyberlens scan-local`)
 
@@ -269,7 +270,7 @@ form is CAPTCHA-protected. Even with `--active-forms` on, `csrf` still never sub
 anything — see its module docstring for why a meaningful *active* CSRF PoC needs an
 authenticated session this tool doesn't manage.
 
-**Still out of scope:** IDOR/mass-assignment probing and time-based blind injection
+**Still out of scope:** mass-assignment probing and time-based blind injection
 (SQLi/command/LDAP — deliberately skipped as too noisy/slow for an automated scan; see
 each module's docstring). Natural candidates for a future module.
 
@@ -304,7 +305,7 @@ Scanners run in three staged batches so `discovery`/`crawler` can populate found
 endpoints/pages/forms before the scanners that target them run:
 `(recon, headers, tls, storage, clickjacking, email_security, waf, infra_exposure, dns_hardening)`
 → `(discovery, crawler)` →
-`(jwt, secrets, websocket, xss, sqli, sri, csrf, ssti, command_injection, nosql_injection, ldap_injection, xxe, param_fuzzing, account_creation)`.
+`(jwt, secrets, websocket, xss, sqli, sri, csrf, ssti, command_injection, nosql_injection, ldap_injection, xxe, param_fuzzing, account_creation, idor)`.
 A scanner that raises is caught by the engine and recorded as a non-fatal
 `ScanResult.errors` entry instead of aborting the scan — this is how having *no*
 Playwright browser installed at all degrades gracefully for `storage`/`clickjacking`/`xss`

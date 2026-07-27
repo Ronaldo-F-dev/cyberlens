@@ -2,7 +2,7 @@ import respx
 from httpx import Response
 
 from cyberlens.scanners import crawler as crawler_module
-from cyberlens.scanners.crawler import CrawlerScanner, _extract_links_and_forms
+from cyberlens.scanners.crawler import CrawlerScanner, _extract_links_and_forms, _observe_get_request
 from tests.conftest import make_ctx
 
 _HTML_HEADERS = {"content-type": "text/html"}
@@ -283,3 +283,68 @@ async def test_crawler_httpx_fallback_skips_non_html_responses(http_client, monk
     await CrawlerScanner().run(ctx)
 
     assert not ctx.discovered_pages
+
+
+# --- _observe_get_request: pure function, no browser/network needed ---
+
+
+class _FakeRequest:
+    def __init__(self, method: str, resource_type: str, url: str):
+        self.method = method
+        self.resource_type = resource_type
+        self.url = url
+
+
+def test_observe_get_request_records_xhr_and_fetch_get_requests(http_client):
+    ctx = make_ctx("https://target.test/", http_client)
+
+    _observe_get_request(ctx, _FakeRequest("GET", "xhr", "https://api.target.test/orders/1"))
+    _observe_get_request(ctx, _FakeRequest("GET", "fetch", "https://api.target.test/orders/2"))
+
+    assert ctx.observed_get_requests == [
+        "https://api.target.test/orders/1",
+        "https://api.target.test/orders/2",
+    ]
+
+
+def test_observe_get_request_ignores_non_get_and_non_api_requests(http_client):
+    ctx = make_ctx("https://target.test/", http_client)
+
+    _observe_get_request(ctx, _FakeRequest("POST", "xhr", "https://api.target.test/orders"))
+    _observe_get_request(ctx, _FakeRequest("GET", "image", "https://target.test/logo.png"))
+    _observe_get_request(ctx, _FakeRequest("GET", "document", "https://target.test/"))
+
+    assert ctx.observed_get_requests == []
+
+
+def test_observe_get_request_dedupes_same_url(http_client):
+    ctx = make_ctx("https://target.test/", http_client)
+    request = _FakeRequest("GET", "xhr", "https://api.target.test/orders/1")
+
+    _observe_get_request(ctx, request)
+    _observe_get_request(ctx, request)
+
+    assert ctx.observed_get_requests == ["https://api.target.test/orders/1"]
+
+
+def test_observe_get_request_respects_cap(http_client, monkeypatch):
+    monkeypatch.setattr(crawler_module, "_MAX_OBSERVED_GET_REQUESTS", 2)
+    ctx = make_ctx("https://target.test/", http_client)
+
+    for i in range(5):
+        _observe_get_request(ctx, _FakeRequest("GET", "xhr", f"https://api.target.test/orders/{i}"))
+
+    assert len(ctx.observed_get_requests) == 2
+
+
+def test_observe_get_request_swallows_a_broken_request_object(http_client):
+    ctx = make_ctx("https://target.test/", http_client)
+
+    class _BrokenRequest:
+        @property
+        def method(self):
+            raise RuntimeError("boom")
+
+    _observe_get_request(ctx, _BrokenRequest())  # must not raise
+
+    assert ctx.observed_get_requests == []
