@@ -15,6 +15,7 @@ from cyberlens.core.http_client import build_client
 from cyberlens.core.models import Finding, PassedControl, ScanResult
 from cyberlens.scanners.account_creation import AccountCreationScanner
 from cyberlens.scanners.base import BaseScanner, ScanContext
+from cyberlens.scanners.bfla import BFLAScanner
 from cyberlens.scanners.clickjacking import ClickjackingScanner
 from cyberlens.scanners.command_injection import CommandInjectionScanner
 from cyberlens.scanners.crawler import CrawlerScanner
@@ -27,12 +28,14 @@ from cyberlens.scanners.idor import IdorScanner
 from cyberlens.scanners.infra_exposure import InfraExposureScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from cyberlens.scanners.ldap_injection import LDAPInjectionScanner
+from cyberlens.scanners.lfi import LFIScanner
 from cyberlens.scanners.nosql_injection import NoSQLInjectionScanner
 from cyberlens.scanners.param_fuzzing import ParamFuzzingScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
 from cyberlens.scanners.sqli import SQLiScanner
 from cyberlens.scanners.sri import SRIScanner
+from cyberlens.scanners.ssrf import SSRFScanner
 from cyberlens.scanners.ssti import SSTIScanner
 from cyberlens.scanners.storage import StorageScanner
 from cyberlens.scanners.tls import TLSScanner
@@ -68,6 +71,9 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "param_fuzzing": ParamFuzzingScanner,
     "account_creation": AccountCreationScanner,
     "idor": IdorScanner,
+    "bfla": BFLAScanner,
+    "ssrf": SSRFScanner,
+    "lfi": LFIScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
@@ -103,6 +109,9 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "param_fuzzing",
         "account_creation",
         "idor",
+        "bfla",
+        "ssrf",
+        "lfi",
     ),
 )
 

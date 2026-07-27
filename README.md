@@ -240,6 +240,8 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `nosql_injection` | MongoDB-style operator injection (`$ne`, `$gt`, ...) — error-based and boolean-blind, GET inputs always, POST forms with `--active-forms` |
 | `ldap_injection` | LDAP filter injection via metacharacter payloads and error-signature detection, GET inputs always, POST forms with `--active-forms` (no boolean-blind testing — too app-specific, see module docstring) |
 | `xxe` | XML External Entity injection against endpoints/forms that accept XML, using an out-of-band-safe local-file-read payload |
+| `lfi` | Local File Inclusion / path traversal: injects a couple of `../` depth/filter-bypass variants into every discovered GET parameter/form field, confirmed only via the same unmistakable `/etc/passwd` disclosure marker `xxe` uses — GET-only, no `--active-forms` gate |
+| `ssrf` | Server-Side Request Forgery: injects the cloud metadata service address (`169.254.169.254`) into GET parameters that look like they accept a URL (by name or by their current value), confirmed only via distinctive real metadata content in the response (near-zero false-positive bar, deliberately no blind/timing heuristic) — GET-only, no `--active-forms` gate |
 | `sri` | Missing Subresource Integrity (`integrity` attribute) on externally-hosted `<script>`/`<link rel=stylesheet>` tags, across pages the crawler discovered |
 | `csrf` | Flags discovered POST forms with no field that looks like an anti-CSRF token — passive, never submits anything |
 | `email_security` | SPF record present/not wide-open (`+all`), DMARC present and enforced (not `p=none`), best-effort DKIM check against common selector names |
@@ -248,6 +250,7 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `param_fuzzing` | Boundary/edge-case input validation testing (CWE-20): empty, 5000-char, negative, integer-overflow, null-byte, and unicode/control-character values on every discovered GET parameter/form field, flagging unhandled 5xx errors (especially when a stack trace leaks) that a benign value doesn't trigger — distinct from the injection-specific scanners above, which each target one unsafe sink |
 | `account_creation` | Attempts **one** real registration via a discovered signup form (heuristic match), by actually filling fields and clicking the submit control in a real browser (not an HTTP POST guess) — so it works even on JS-driven forms with no `<form>` tag — and flags if it succeeds with no CAPTCHA/bot-protection challenge — requires `--active-forms`; does not log in or explore the app afterward; submitted email always uses the `example.com` domain (RFC 2606, never delivers real mail) |
 | `idor` | Broken access control / IDOR testing: for each backend API endpoint observed with a numeric resource-ID (via real XHR/fetch GET requests captured during the authenticated crawl — not the page URLs themselves, which are usually meaningless to test directly for a JS-driven SPA), checks whether substituting a neighboring ID returns a distinct, valid-looking response using the *same* authenticated session (CWE-639), and whether the same endpoint is reachable with no session at all (CWE-306) — requires `--auth-username`; GET-only, so needs no `--active-forms` gate; skips UUID-keyed resources (not guessable/adjacent the way a sequential integer is) |
+| `bfla` | Broken Function Level Authorization: checks whether admin/management-sounding functions (a curated list of common framework conventions, plus admin-looking endpoints the crawler observed being called) return real functional content to an anonymous visitor — confirmed, high severity — or, only with `--auth-username`, to the authenticated test account — heuristic, needs manual verification the account isn't legitimately an admin. Uses the same soft-404-baseline technique as `discovery` so an SPA serving the same 200 shell everywhere doesn't false-positive |
 
 ### Local-scan modules (`cyberlens scan-local`)
 
@@ -278,8 +281,8 @@ was probed, not just what turned out to be a finding.
 
 **Safety boundary — GET is always safe to test, POST requires `--active-forms`.**
 GET requests are conventionally side-effect-free per HTTP semantics, so `xss`, `sqli`,
-`ssti`, `command_injection`, `nosql_injection`, `ldap_injection`, and `param_fuzzing`
-always test GET query parameters and GET forms. POST forms found by `crawler` are listed
+`ssti`, `command_injection`, `nosql_injection`, `ldap_injection`, `param_fuzzing`, `lfi`,
+and `ssrf` always test GET query parameters and GET forms. POST forms found by `crawler` are listed
 (method, action, fields) in its summary finding but are **never** submitted unless you
 pass `--active-forms` — doing so automatically could trigger real actions (account
 changes, payments, deletions) on a live target. Enabling it prints a distinct disclaimer
@@ -326,7 +329,7 @@ Scanners run in three staged batches so `discovery`/`crawler` can populate found
 endpoints/pages/forms before the scanners that target them run:
 `(recon, headers, tls, storage, clickjacking, email_security, waf, infra_exposure, dns_hardening)`
 → `(discovery, crawler)` →
-`(jwt, secrets, websocket, xss, sqli, sri, csrf, ssti, command_injection, nosql_injection, ldap_injection, xxe, param_fuzzing, account_creation, idor)`.
+`(jwt, secrets, websocket, xss, sqli, sri, csrf, ssti, command_injection, nosql_injection, ldap_injection, xxe, param_fuzzing, account_creation, idor, bfla, ssrf, lfi)`.
 A scanner that raises is caught by the engine and recorded as a non-fatal
 `ScanResult.errors` entry instead of aborting the scan — this is how having *no*
 Playwright browser installed at all degrades gracefully for `storage`/`clickjacking`/`xss`
