@@ -1,5 +1,5 @@
 name: cyberlens
-version: "0.1.4"
+version: "0.1.5"
 summary: Automated web/API security scanner producing pentest-style reports
 description: |
   CyberLens scans a website or API for common security misconfigurations —
