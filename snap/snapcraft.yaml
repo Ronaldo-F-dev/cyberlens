@@ -1,5 +1,5 @@
 name: cyberlens
-version: "0.1.2"
+version: "0.1.3"
 summary: Automated web/API security scanner producing pentest-style reports
 description: |
   CyberLens scans a website or API for common security misconfigurations —
@@ -34,7 +34,8 @@ apps:
       # WeasyPrint's Pango/Fontconfig backend finds zero fonts and segfaults
       # (pango_font_describe_with_absolute_size: assertion 'font != NULL'
       # failed) instead of just rendering an ugly PDF. Point fontconfig at
-      # the copy staged into the snap by the fontconfig-config package below.
+      # the hand-written config staged by the fontconfig part below (see
+      # packaging/fontconfig/fonts.conf for why it's hand-written).
       FONTCONFIG_FILE: $SNAP/etc/fonts/fonts.conf
       FONTCONFIG_PATH: $SNAP/etc/fonts
       # /var/cache (fontconfig's default cache location) is read-only here.
@@ -47,6 +48,12 @@ apps:
       - browser-support # headless Chromium's own internal sandboxing
 
 parts:
+  fontconfig:
+    plugin: dump
+    source: packaging/fontconfig
+    organize:
+      fonts.conf: etc/fonts/fonts.conf
+
   cyberlens:
     plugin: python
     source: .
@@ -59,15 +66,14 @@ parts:
       - libffi-dev
     stage-packages:
       # WeasyPrint (--format pdf) binds to system Pango/Cairo/GDK-pixbuf.
-      # fontconfig-config provides /etc/fonts/fonts.conf itself - without it
-      # there's no config file to find at all (see FONTCONFIG_FILE above).
+      # Actual font files (fonts.conf itself comes from the fontconfig part
+      # below, not from Ubuntu's fontconfig-config package - see there for why).
       - libpango-1.0-0
       - libpangocairo-1.0-0
       - libcairo2
       - libgdk-pixbuf-2.0-0
       - libglib2.0-0
       - shared-mime-info
-      - fontconfig-config
       - fonts-dejavu-core
       # Headless Chromium's runtime shared libraries (playwright install-deps
       # chromium's list on Ubuntu 24.04/noble — package names reflect the
