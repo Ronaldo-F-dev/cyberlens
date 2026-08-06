@@ -268,6 +268,27 @@ def test_scan_writes_sarif_report(tmp_path, monkeypatch):
     assert data["runs"][0]["results"][0]["ruleId"] == "f1"
 
 
+def test_scan_writes_markdown_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    output_path = tmp_path / "report.md"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--format",
+            "md",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Missing CSP" in output_path.read_text()
+
+
 def test_scan_ignore_drops_matching_finding(tmp_path, monkeypatch):
     monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
     output_path = tmp_path / "report.json"

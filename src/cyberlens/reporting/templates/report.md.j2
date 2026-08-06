@@ -1,0 +1,179 @@
+{# Markdown mirrors report.html.j2 section-for-section, using the same `t`
+   translation strings, so the two formats never drift out of sync content-wise.
+   Table cells run through the `mdcell` filter (defined in generator.py) to
+   escape `|`/newlines that would otherwise break a Markdown table row.
+   Deliberately no trim_blocks/lstrip_blocks/`-` whitespace control here —
+   those interact badly with inline `{% if %}` used mid-sentence (they strip
+   the newline after *any* tag, not just block-structuring ones, eating real
+   content). Blank-line runs left behind by block tags are collapsed by
+   render_markdown() after rendering instead. #}
+# CyberLens — {{ t.report_title }}
+
+**{{ t.security_audit }} — {{ result.target|mdsafe }}**
+
+| | |
+|---|---|
+| **{{ t.target }}** | {{ result.target|mdcell }} |
+| **{{ t.ip_address }}** | {{ result.ip or "N/A" }} |
+| **{{ t.test_date }}** | {{ result.scan_date }} |
+| **{{ t.max_severity }}** | {{ t.severity_labels[result.max_severity.value] }} |
+
+| {{ t.severity_labels.CRITICAL }} | {{ t.severity_labels.HIGH }} | {{ t.severity_labels.MEDIUM }} | {{ t.severity_labels.LOW }} | {{ t.severity_labels.INFO }} |
+|---|---|---|---|---|
+| {{ result.severity_counts.CRITICAL }} | {{ result.severity_counts.HIGH }} | {{ result.severity_counts.MEDIUM }} | {{ result.severity_counts.LOW }} | {{ result.severity_counts.INFO }} |
+
+## {{ t.section_1_title }}
+
+{% if result.ai_executive_summary %}
+{{ result.ai_executive_summary|mdsafe }}
+{% else %}
+{{ t.exec_summary_static.format(
+    target=result.target,
+    date=result.scan_date,
+    critical=result.severity_counts.CRITICAL,
+    high=result.severity_counts.HIGH,
+    medium=result.severity_counts.MEDIUM,
+    low=result.severity_counts.LOW,
+    info=result.severity_counts.INFO,
+    passed=result.passed_controls|length,
+)|striptags }}
+
+{% if result.findings %}
+{{ t.exec_summary_highest.format(severity=t.severity_labels[result.max_severity.value])|striptags }}
+{% else %}
+{{ t.exec_summary_no_findings }}
+{% endif %}
+{% endif %}
+
+## {{ t.section_2_title }}
+
+| {{ t.methodology_phase }} | {{ t.methodology_checks }} |
+|---|---|
+{% for phase, checks in t.methodology_rows -%}
+| {{ phase|mdcell }} | {{ checks|mdcell }} |
+{% endfor %}
+
+## {{ t.section_3_title }}
+
+| | |
+|---|---|
+| **{{ t.ip_address }}** | {{ result.ip or "N/A" }} |
+{% for key, value in result.tech_fingerprint.items() if key != "ip" -%}
+| **{{ key.replace('_', ' ')|title }}** | {{ value|mdcell }} |
+{% endfor %}
+
+## {{ t.section_4_title }}
+
+### {{ t.endpoints_table_title }}
+
+{{ t.endpoints_intro }}
+
+{% set all_endpoints = (result.discovered_endpoints + result.discovered_pages)|unique|sort %}
+{% if not all_endpoints %}
+{{ t.no_endpoints_discovered }}
+{% else %}
+| {{ t.endpoint_url }} | {{ t.endpoint_method }} |
+|---|---|
+{% for endpoint in all_endpoints -%}
+| {{ endpoint|mdcell }} | GET |
+{% endfor %}
+{% endif %}
+
+### {{ t.forms_table_title }}
+
+{{ t.forms_intro }}
+
+{% if not result.discovered_forms %}
+{{ t.no_forms_discovered }}
+{% else %}
+| {{ t.form_page }} | {{ t.form_action }} | {{ t.form_method }} | {{ t.form_fields }} |
+|---|---|---|---|
+{% for form in result.discovered_forms -%}
+| {{ form.page_url|mdcell }} | {{ form.action|mdcell }}{% if form.inferred %} _({{ t.form_inferred }})_{% endif %} | {{ form.method|upper }} | {{ form.fields|map(attribute='name')|join(', ')|mdcell }} |
+{% endfor %}
+{% endif %}
+
+## {{ t.section_5_title }}
+
+{% if not result.findings %}
+{{ t.no_findings_to_report }}
+{% endif %}
+{% for finding in result.findings_sorted %}
+### {{ loop.index }}. {{ finding.title|mdsafe }} — {{ t.severity_labels[finding.severity.value] }}
+
+{% if finding.cvss_score is not none %}
+- **{{ t.cvss }}:** {{ "%.1f"|format(finding.cvss_score) }}{% if finding.cvss_vector %} ({{ finding.cvss_vector }}){% endif %}
+
+{% endif %}
+{% if finding.cwe %}
+- **{{ t.cwe }}:** {{ finding.cwe }}
+
+{% endif %}
+{% if finding.affected_endpoint %}
+- **{{ t.endpoint }}:** {{ finding.affected_endpoint|mdsafe }}
+
+{% endif %}
+**{{ t.description }}**
+
+{{ finding.description|mdsafe }}
+
+{% if finding.evidence %}
+**{{ t.evidence }}**
+
+```
+{{ finding.evidence }}
+```
+
+{% endif %}
+{% if finding.screenshot_base64 %}
+**{{ t.evidence_screenshot }}**
+
+![{{ finding.title|mdsafe }}](data:image/png;base64,{{ finding.screenshot_base64 }})
+
+{% endif %}
+{% if finding.impact %}
+**{{ t.impact }}**
+
+{{ finding.impact|mdsafe }}
+
+{% endif %}
+{% if finding.remediation %}
+**{{ t.remediation }}**
+
+{{ finding.remediation|mdsafe }}
+
+{% endif %}
+---
+{% endfor %}
+
+## {{ t.section_6_title }}
+
+{% if not result.passed_controls %}
+{{ t.no_passed_controls }}
+{% else %}
+| | | |
+|---|---|---|
+{% for control in result.passed_controls -%}
+| OK | **{{ control.label|mdcell }}** | {{ control.detail|mdcell }} |
+{% endfor %}
+{% endif %}
+
+## {{ t.section_7_title }}
+
+{% if not result.actionable_findings_sorted %}
+{{ t.no_remediation_needed }}
+{% else %}
+| {{ t.priority }} | {{ t.action }} | {{ t.related_finding }} |
+|---|---|---|
+{% for finding in result.actionable_findings_sorted -%}
+| {{ t.urgent if finding.severity.value == "CRITICAL" else t.severity_labels[finding.severity.value] }} | {{ (finding.remediation or t.see_finding_description)|mdcell }} | {{ finding.title|mdcell }} |
+{% endfor %}
+{% endif %}
+
+## {{ t.section_8_title }}
+
+{{ t.conclusion_text }}
+
+{{ t.thank_you }}
+
+_{{ t.report_generated_on.format(date=result.scan_date) }}_

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from importlib import resources
 from pathlib import Path
 from typing import Any, Literal
@@ -13,10 +14,48 @@ from cyberlens import __version__
 from cyberlens.core.i18n import DEFAULT_LANGUAGE, get_strings
 from cyberlens.core.models import ScanResult, Severity
 
-ReportFormat = Literal["pdf", "html", "json", "sarif"]
+ReportFormat = Literal["pdf", "html", "json", "sarif", "md"]
 
 _TEMPLATES_DIR = resources.files("cyberlens.reporting") / "templates"
 _STATIC_DIR = resources.files("cyberlens.reporting") / "static"
+
+_MD_ENV = Environment(
+    loader=FileSystemLoader(str(_TEMPLATES_DIR)),
+    autoescape=False,  # Markdown, not HTML — no entity-escaping wanted
+    # No trim_blocks/lstrip_blocks: those strip the newline after *any* tag,
+    # including inline `{% if %}` used mid-sentence — not just the
+    # block-structuring ones report.md.j2 actually wants tidied up. The
+    # extra blank lines block tags leave behind are collapsed by
+    # render_markdown() after rendering instead.
+)
+
+_BLANK_LINE_RUN_RE = re.compile(r"\n{3,}")
+
+
+def _mdsafe(value: object) -> str:
+    """Neutralize embedded HTML in a value interpolated into the Markdown
+    report (finding titles/descriptions/impact/remediation/endpoints, form
+    fields, tech fingerprint values, ...). Several finding fields routinely
+    contain attacker-influenced text verbatim — an XSS finding's evidence,
+    a reflected parameter name, a page title — and some Markdown renderers
+    (GitHub included) render inline raw HTML, so an unescaped '<script>'
+    would go live when the report is viewed there. `select_autoescape`
+    gives the HTML/PDF report this for free; Markdown needs autoescape off
+    overall (see `_MD_ENV` above), so this does it by hand instead.
+    """
+    text = str(value)
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _mdcell(value: object) -> str:
+    """`_mdsafe` plus Markdown-table-cell escaping: an unescaped `|` would
+    be parsed as a new column, and a literal newline would break the row."""
+    text = _mdsafe(value)
+    return text.replace("|", "\\|").replace("\r\n", " ").replace("\n", " ")
+
+
+_MD_ENV.filters["mdsafe"] = _mdsafe
+_MD_ENV.filters["mdcell"] = _mdcell
 
 # SARIF has no INFO level of its own — "note" is the closest fit for a
 # purely informational result (e.g. crawler's discovered-site-map finding).
@@ -110,6 +149,21 @@ def render_html(result: ScanResult, language: str = DEFAULT_LANGUAGE) -> str:
     )
 
 
+def render_markdown(result: ScanResult, language: str = DEFAULT_LANGUAGE) -> str:
+    """Render `result` as a Markdown report — same section structure and
+    translation strings as `render_html`, for a plain-text-friendly report
+    (readable in a terminal/editor/GitHub, diffable in version control)
+    without needing WeasyPrint or a browser to view it.
+    """
+    template = _MD_ENV.get_template("report.md.j2")
+    strings = get_strings(language)
+    rendered = template.render(result=result, language=language, t=strings)
+    # Block tags (if/for) each leave a blank line behind even when their
+    # branch renders nothing — collapse runs of 3+ newlines down to one
+    # blank line rather than fighting Jinja's whitespace control for it.
+    return _BLANK_LINE_RUN_RE.sub("\n\n", rendered).strip() + "\n"
+
+
 def generate_report(
     result: ScanResult, output_path: Path, fmt: ReportFormat, language: str = DEFAULT_LANGUAGE
 ) -> Path:
@@ -127,6 +181,10 @@ def generate_report(
 
     if fmt == "sarif":
         output_path.write_text(json.dumps(render_sarif(result), indent=2), encoding="utf-8")
+        return output_path
+
+    if fmt == "md":
+        output_path.write_text(render_markdown(result, language=language), encoding="utf-8")
         return output_path
 
     html = render_html(result, language=language)

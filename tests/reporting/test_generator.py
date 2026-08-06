@@ -1,7 +1,7 @@
 import json
 
 from cyberlens.core.models import Finding, PassedControl, ScanResult, Severity
-from cyberlens.reporting.generator import generate_report, render_html, render_sarif
+from cyberlens.reporting.generator import generate_report, render_html, render_markdown, render_sarif
 
 
 def _sample_result() -> ScanResult:
@@ -156,3 +156,60 @@ def test_generate_report_sarif(tmp_path):
     data = json.loads(path.read_text())
     assert data["version"] == "2.1.0"
     assert data["runs"][0]["results"][0]["ruleId"] == "f1"
+
+
+def test_render_markdown_includes_findings_and_counts():
+    md = render_markdown(_sample_result())
+    assert "Missing CSP" in md
+    assert "# CyberLens" in md
+
+
+def test_render_markdown_tables_have_no_blank_lines_between_rows():
+    result = _sample_result()
+    result.passed_controls.append(PassedControl(label="HSTS", detail="present", scanner="headers"))
+    md = render_markdown(result)
+
+    lines = md.splitlines()
+    table_start = next(i for i, line in enumerate(lines) if line == "|---|---|---|")
+    # The two passed-control rows must be on consecutive lines — a blank line
+    # in between would split a Markdown table in two (or drop the body
+    # entirely) instead of rendering as one table.
+    assert lines[table_start + 1].startswith("| OK |")
+    assert lines[table_start + 2].startswith("| OK |")
+
+
+def test_render_markdown_escapes_html_in_finding_fields():
+    result = _sample_result()
+    result.findings[0].title = "XSS via '<script>alert(1)</script>'"
+    result.findings[0].description = "Reflected: <img src=x onerror=alert(1)>"
+
+    md = render_markdown(result)
+
+    assert "<script>" not in md
+    assert "&lt;script&gt;" in md
+    assert "<img" not in md
+
+
+def test_render_markdown_leaves_evidence_verbatim_inside_code_fence():
+    """Evidence is deliberately not HTML-escaped — it's shown inside a fenced
+    code block, which Markdown renders as literal text either way, and pentest
+    evidence needs to stay byte-for-byte faithful to what was actually sent/seen."""
+    result = _sample_result()
+    result.findings[0].evidence = "GET /?q=<script>alert(1)</script> -> reflected raw"
+
+    md = render_markdown(result)
+
+    assert "GET /?q=<script>alert(1)</script> -> reflected raw" in md
+
+
+def test_render_markdown_french():
+    md = render_markdown(_sample_result(), language="fr")
+    assert "Rapport de Pentest" in md
+    assert "Audit de Sécurité" in md
+
+
+def test_generate_report_markdown(tmp_path):
+    path = generate_report(_sample_result(), tmp_path / "report.md", "md")
+    text = path.read_text()
+    assert "Missing CSP" in text
+    assert "|---|---|" in text

@@ -311,7 +311,7 @@ _ACTIVE_FORMS_DISCLAIMER = (
 def scan(
     target: str = typer.Argument(..., help="Target base URL, e.g. https://example.com"),
     output: Path = typer.Option(Path("report.pdf"), "--output", "-o", help="Report output path."),
-    format: str = typer.Option("pdf", "--format", "-f", help="Report format: pdf, html, or json."),
+    format: str = typer.Option("pdf", "--format", "-f", help="Report format: pdf, html, json, sarif, or md."),
     modules: str = typer.Option(
         None,
         "--modules",
@@ -430,8 +430,8 @@ def scan(
             console.print(f"[red]Unknown module(s): {', '.join(sorted(unknown))}[/red]")
             raise typer.Exit(code=1)
 
-    if format not in ("pdf", "html", "json", "sarif"):
-        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, json, or sarif.[/red]")
+    if format not in ("pdf", "html", "json", "sarif", "md"):
+        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, json, sarif, or md.[/red]")
         raise typer.Exit(code=1)
 
     if language not in SUPPORTED_LANGUAGES:
@@ -506,7 +506,7 @@ def scan(
 def scan_local(
     path: Path = typer.Argument(..., help="Path to the local project directory to scan."),
     output: Path = typer.Option(Path("report.pdf"), "--output", "-o", help="Report output path."),
-    format: str = typer.Option("pdf", "--format", "-f", help="Report format: pdf, html, or json."),
+    format: str = typer.Option("pdf", "--format", "-f", help="Report format: pdf, html, json, sarif, or md."),
     modules: str = typer.Option(
         None,
         "--modules",
@@ -561,8 +561,8 @@ def scan_local(
             console.print(f"[red]Unknown module(s): {', '.join(sorted(unknown))}[/red]")
             raise typer.Exit(code=1)
 
-    if format not in ("pdf", "html", "json", "sarif"):
-        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, json, or sarif.[/red]")
+    if format not in ("pdf", "html", "json", "sarif", "md"):
+        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, json, sarif, or md.[/red]")
         raise typer.Exit(code=1)
 
     if language not in SUPPORTED_LANGUAGES:

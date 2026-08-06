@@ -2,8 +2,8 @@
 
 CyberLens is a CLI security scanner for web applications and APIs. It runs a suite of
 non-intrusive checks against a target and produces a professional pentest-style report
-(PDF, HTML, or JSON) — executive summary, per-finding CVSS/CWE detail with evidence and
-remediation, passed controls, and prioritized recommendations.
+(PDF, HTML, Markdown, JSON, or SARIF) — executive summary, per-finding CVSS/CWE detail
+with evidence and remediation, passed controls, and prioritized recommendations.
 
 > **Authorization required.** Only scan targets you own or have explicit, documented
 > authorization to test. Unauthorized scanning of third-party systems may be illegal in
@@ -122,6 +122,7 @@ get the English finding text (with a translated report structure around it).
 cyberlens scan https://example.com --output report.pdf
 cyberlens scan https://example.com --format html --output report.html
 cyberlens scan https://example.com --format json --output report.json
+cyberlens scan https://example.com --format md --output report.md
 
 # SARIF, for CI systems that ingest it directly (e.g. GitHub Code Scanning)
 cyberlens scan https://example.com --format sarif --output report.sarif --confirm-authorized
@@ -263,6 +264,15 @@ Both `scan` and `scan-local` support:
   `affected_endpoint` (or the target itself) becomes each result's location URI — SARIF
   doesn't require that to be a repository file, and a live network/dependency finding has
   no file/line the way static analysis does.
+- `--format md` — a Markdown report: same sections/content as the PDF/HTML report, but
+  plain text — readable in a terminal or editor, diffable in version control, postable
+  straight into a PR/issue/Slack message, and needs neither WeasyPrint nor a browser to
+  view. Any attacker-influenced text (a finding's title, description, a reflected
+  parameter name, ...) is HTML-entity-escaped before being written, so a `<script>` tag
+  captured verbatim in evidence can't come back to life if the file is later rendered by
+  something that supports inline HTML in Markdown (GitHub included) — the one exception
+  is `evidence` itself, left byte-for-byte verbatim inside a fenced code block, which
+  Markdown always renders as literal text regardless.
 
 ## What it checks
 
@@ -378,10 +388,11 @@ src/cyberlens/
 │   ├── engine.py               # Walks the project once, dispatches selected local scanners
 │   └── scanners/                 # local_secrets, env_exposure, dangerous_js, local_sri, dependencies
 └── reporting/
-    ├── templates/report.html.j2  # Jinja2 report template
-    ├── static/report.css          # Print/PDF styling
-    └── generator.py                 # Renders PDF/HTML/JSON via WeasyPrint (target is a URL or a
-                                      # local path — the template only ever displays it as text)
+    ├── templates/report.html.j2  # Jinja2 report template (PDF renders this same HTML via WeasyPrint)
+    ├── templates/report.md.j2     # Jinja2 report template for --format md
+    ├── static/report.css           # Print/PDF styling
+    └── generator.py                  # Renders PDF/HTML/Markdown/JSON/SARIF (target is a URL or a
+                                       # local path — the template only ever displays it as text)
 ```
 
 Scanners run in three staged batches so `discovery`/`crawler` can populate found
