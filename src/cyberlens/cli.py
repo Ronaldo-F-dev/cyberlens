@@ -364,6 +364,34 @@ def scan(
         "variable, or prompted for interactively (hidden input) if that's not set — "
         "never pass it as a CLI argument, it would end up in shell history.",
     ),
+    delay: float = typer.Option(
+        0.0,
+        "--delay",
+        help="Seconds to wait before each httpx-based request (headers/tls/discovery/"
+        "injection scanners, ...). Default 0 (no delay). Use this to stay under a "
+        "target's own rate limiting instead of tripping it mid-scan.",
+    ),
+    max_concurrency: int = typer.Option(
+        None,
+        "--max-concurrency",
+        help="Cap how many httpx-based requests may be in flight at once across the whole "
+        "scan (default: unlimited). Browser-driven scanners (storage/clickjacking/xss/"
+        "crawler/account_creation) are unaffected — see README.",
+    ),
+    baseline: Path = typer.Option(
+        None,
+        "--baseline",
+        help="Path to a previous JSON report (from --format json) to diff this scan against. "
+        "Marks each finding as new or pre-existing and prints a summary of new/resolved "
+        "findings — useful for CI regression tracking across repeated scans of the same "
+        "target.",
+    ),
+    ignore: list[str] = typer.Option(
+        [],
+        "--ignore",
+        help="Finding ID to drop from the results before reporting (repeatable). Use for "
+        "accepted-risk findings or confirmed false positives you don't want to see again.",
+    ),
 ) -> None:
     """Scan TARGET and write a security report to OUTPUT."""
     if full and modules:
@@ -402,8 +430,8 @@ def scan(
             console.print(f"[red]Unknown module(s): {', '.join(sorted(unknown))}[/red]")
             raise typer.Exit(code=1)
 
-    if format not in ("pdf", "html", "json"):
-        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, or json.[/red]")
+    if format not in ("pdf", "html", "json", "sarif"):
+        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, json, or sarif.[/red]")
         raise typer.Exit(code=1)
 
     if language not in SUPPORTED_LANGUAGES:
@@ -411,6 +439,22 @@ def scan(
             f"[red]Unknown language: {language!r}. Available: {', '.join(SUPPORTED_LANGUAGES)}.[/red]"
         )
         raise typer.Exit(code=1)
+
+    if max_concurrency is not None and max_concurrency < 1:
+        console.print("[red]--max-concurrency must be at least 1.[/red]")
+        raise typer.Exit(code=1)
+
+    if delay < 0:
+        console.print("[red]--delay cannot be negative.[/red]")
+        raise typer.Exit(code=1)
+
+    baseline_result = None
+    if baseline is not None:
+        try:
+            baseline_result = ScanResult.model_validate_json(baseline.read_text(encoding="utf-8"))
+        except Exception as exc:
+            console.print(f"[red]Could not read --baseline {baseline}: {exc}[/red]")
+            raise typer.Exit(code=1)
 
     auth_password = None
     if auth_username:
@@ -440,8 +484,14 @@ def scan(
                 auth_username,
                 auth_password,
                 on_progress,
+                max_concurrency,
+                delay,
             )
         )
+
+    _apply_ignore(result, ignore)
+    if baseline_result is not None:
+        _print_baseline_diff(result, baseline_result)
 
     _print_summary(result)
 
@@ -479,6 +529,20 @@ def scan_local(
         "-l",
         help=f"Report language for PDF/HTML output. Available: {', '.join(SUPPORTED_LANGUAGES)}.",
     ),
+    baseline: Path = typer.Option(
+        None,
+        "--baseline",
+        help="Path to a previous JSON report (from --format json) to diff this scan against. "
+        "Marks each finding as new or pre-existing and prints a summary of new/resolved "
+        "findings — useful for CI regression tracking across repeated scans of the same "
+        "project.",
+    ),
+    ignore: list[str] = typer.Option(
+        [],
+        "--ignore",
+        help="Finding ID to drop from the results before reporting (repeatable). Use for "
+        "accepted-risk findings or confirmed false positives you don't want to see again.",
+    ),
 ) -> None:
     """Scan a local project directory (source code, not a live URL) and write a report.
 
@@ -497,8 +561,8 @@ def scan_local(
             console.print(f"[red]Unknown module(s): {', '.join(sorted(unknown))}[/red]")
             raise typer.Exit(code=1)
 
-    if format not in ("pdf", "html", "json"):
-        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, or json.[/red]")
+    if format not in ("pdf", "html", "json", "sarif"):
+        console.print(f"[red]Unknown format: {format!r}. Use pdf, html, json, or sarif.[/red]")
         raise typer.Exit(code=1)
 
     if language not in SUPPORTED_LANGUAGES:
@@ -506,6 +570,14 @@ def scan_local(
             f"[red]Unknown language: {language!r}. Available: {', '.join(SUPPORTED_LANGUAGES)}.[/red]"
         )
         raise typer.Exit(code=1)
+
+    baseline_result = None
+    if baseline is not None:
+        try:
+            baseline_result = ScanResult.model_validate_json(baseline.read_text(encoding="utf-8"))
+        except Exception as exc:
+            console.print(f"[red]Could not read --baseline {baseline}: {exc}[/red]")
+            raise typer.Exit(code=1)
 
     total_modules = len(selected_modules) if selected_modules else len(ALL_LOCAL_SCANNERS)
     with Progress(
@@ -523,6 +595,10 @@ def scan_local(
                 str(path), selected_modules, timeout, ai_summary, language, on_progress
             )
         )
+
+    _apply_ignore(result, ignore)
+    if baseline_result is not None:
+        _print_baseline_diff(result, baseline_result)
 
     _print_summary(result)
 
@@ -570,6 +646,8 @@ async def _scan_and_summarize(
     auth_username: str | None = None,
     auth_password: str | None = None,
     on_progress=None,
+    max_concurrency: int | None = None,
+    delay: float = 0.0,
 ) -> ScanResult:
     result = await run_scan(
         target,
@@ -579,6 +657,8 @@ async def _scan_and_summarize(
         auth_username=auth_username,
         auth_password=auth_password,
         on_progress=on_progress,
+        max_concurrency=max_concurrency,
+        delay=delay,
     )
 
     if ai_summary:
@@ -594,6 +674,40 @@ async def _scan_and_summarize(
             result.errors.append(f"translation: {translate_error}")
 
     return result
+
+
+def _apply_ignore(result: ScanResult, ignore_ids: list[str]) -> None:
+    """Drop findings whose `id` is in `ignore_ids` (accepted-risk / confirmed false
+    positives) from `result` in place, before the report or a baseline diff sees them."""
+    if not ignore_ids:
+        return
+    ignore_set = set(ignore_ids)
+    result.findings = [f for f in result.findings if f.id not in ignore_set]
+
+
+def _print_baseline_diff(result: ScanResult, baseline_result: ScanResult) -> None:
+    """Mark each finding in `result` as 'new' or 'existing' relative to
+    `baseline_result` (a previous scan's JSON report), and print a summary table —
+    the CI regression-tracking use case `--baseline` exists for."""
+    baseline_ids = {f.id for f in baseline_result.findings}
+    current_ids = {f.id for f in result.findings}
+
+    new_count = 0
+    for finding in result.findings:
+        if finding.id in baseline_ids:
+            finding.baseline_status = "existing"
+        else:
+            finding.baseline_status = "new"
+            new_count += 1
+    resolved_count = len(baseline_ids - current_ids)
+
+    table = Table(title="Baseline Diff")
+    table.add_column("Status")
+    table.add_column("Count", justify="right")
+    table.add_row("New", str(new_count))
+    table.add_row("Existing (also in baseline)", str(len(current_ids) - new_count))
+    table.add_row("Resolved (in baseline, not found now)", str(resolved_count))
+    console.print(table)
 
 
 def _print_summary(result) -> None:

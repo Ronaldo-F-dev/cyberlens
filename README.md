@@ -123,6 +123,9 @@ cyberlens scan https://example.com --output report.pdf
 cyberlens scan https://example.com --format html --output report.html
 cyberlens scan https://example.com --format json --output report.json
 
+# SARIF, for CI systems that ingest it directly (e.g. GitHub Code Scanning)
+cyberlens scan https://example.com --format sarif --output report.sarif --confirm-authorized
+
 # Report in French instead of English (default)
 cyberlens scan https://example.com --language fr --output rapport.pdf
 
@@ -146,6 +149,14 @@ cyberlens scan https://example.com --full --confirm-authorized --confirm-active-
 # you control on the target. Password is read from CYBERLENS_AUTH_PASSWORD, or prompted
 # for (hidden input) if that's not set — never pass it as a CLI argument.
 CYBERLENS_AUTH_PASSWORD=... cyberlens scan https://example.com --auth-username you@example.com
+
+# Throttle every httpx-based scanner's requests — stay under a target's own rate
+# limiting instead of tripping it mid-scan (browser-driven scanners are unaffected)
+cyberlens scan https://example.com --delay 0.2 --max-concurrency 5
+
+# Diff against a previous JSON report to see what's new/resolved since last time
+# (CI regression tracking), and drop a known false positive from this run
+cyberlens scan https://example.com --baseline last-scan.json --ignore headers-x-powered-by
 ```
 
 ### Testing pages/forms that require being logged in
@@ -222,6 +233,37 @@ cyberlens scan-local ./my-project --modules local_secrets,env_exposure --format 
 See the local-scan module table below. There is no authorization gate for `scan-local`,
 since scanning your own local files carries none of the risk `scan` guards against.
 
+### Throttling a scan
+
+`--delay <seconds>` pauses before each request; `--max-concurrency <n>` caps how many
+requests through the shared HTTP client may be in flight at once. Both default to
+off/unlimited — unchanged behavior unless you opt in. Applies to every httpx-based
+scanner (headers/tls/discovery/all the injection scanners/...); scanners that drive
+their own Playwright browser (storage, clickjacking, xss, crawler, account_creation)
+are unaffected, since their request volume is already bounded by the crawler's fixed
+page/depth limits. Useful for staying under a target's own rate limiting instead of
+tripping it mid-scan, especially once `waf` has flagged one in front of the target.
+
+### CI regression tracking: `--baseline`, `--ignore`, and SARIF output
+
+Both `scan` and `scan-local` support:
+
+- `--baseline <previous-report.json>` — diffs this run's findings against a prior JSON
+  report by `Finding.id` (stable across repeated scans of the same target/project — most
+  scanners derive it from the endpoint/parameter tested, not from anything timing- or
+  order-dependent). Prints a New/Existing/Resolved summary table, and stamps each
+  finding's `baseline_status` ("new"/"existing") in the JSON/SARIF output for scripted
+  consumption. Never drops or hides anything on its own — it only annotates.
+- `--ignore <finding-id>` (repeatable) — drops specific finding IDs from the results
+  before reporting, for an accepted-risk finding or a confirmed false positive you don't
+  want resurfacing on every run. Applied before `--baseline`, so an ignored finding
+  never counts toward "new" either.
+- `--format sarif` — SARIF 2.1.0 output, for CI systems that ingest results directly
+  (e.g. GitHub Code Scanning's `upload-sarif` action) instead of a human-facing report.
+  `affected_endpoint` (or the target itself) becomes each result's location URI — SARIF
+  doesn't require that to be a repository file, and a live network/dependency finding has
+  no file/line the way static analysis does.
+
 ## What it checks
 
 ### Live-target modules (`cyberlens scan`)
@@ -257,6 +299,11 @@ since scanning your own local files carries none of the risk `scan` guards again
 | `account_creation` | Attempts **one** real registration via a discovered signup form (heuristic match), by actually filling fields and clicking the submit control in a real browser (not an HTTP POST guess) — so it works even on JS-driven forms with no `<form>` tag — and flags if it succeeds with no CAPTCHA/bot-protection challenge — requires `--active-forms`; does not log in or explore the app afterward; submitted email always uses the `example.com` domain (RFC 2606, never delivers real mail) |
 | `idor` | Broken access control / IDOR testing: for each backend API endpoint observed with a numeric resource-ID (via real XHR/fetch GET requests captured during the authenticated crawl — not the page URLs themselves, which are usually meaningless to test directly for a JS-driven SPA), checks whether substituting a neighboring ID returns a distinct, valid-looking response using the *same* authenticated session (CWE-639), and whether the same endpoint is reachable with no session at all (CWE-306) — requires `--auth-username`; GET-only, so needs no `--active-forms` gate; skips UUID-keyed resources (not guessable/adjacent the way a sequential integer is) |
 | `bfla` | Broken Function Level Authorization: checks whether admin/management-sounding functions (a curated list of common framework conventions, plus admin-looking endpoints the crawler observed being called) return real functional content to an anonymous visitor — confirmed, high severity — or, only with `--auth-username`, to the authenticated test account — heuristic, needs manual verification the account isn't legitimately an admin. Uses the same soft-404-baseline technique as `discovery` so an SPA serving the same 200 shell everywhere doesn't false-positive |
+| `open_redirect` | Injects an external canary URL into every discovered GET parameter that looks like it drives a redirect (by name or by its current value); only flags it when the server actually answers with a 3xx redirect pointing at that exact canary host — never merely because the payload is reflected in the body. Also tries a protocol-relative (`//host`) variant that some naive filters miss |
+| `host_header_injection` | Sends one extra request to the target with the `Host` header replaced by a canary value, and confirms whether it's trusted and reflected back into the response body or a `Location` header — the classic setup for password-reset-link poisoning |
+| `crlf_injection` | Injects an encoded CRLF sequence plus a marker header into every discovered GET parameter, and confirms exploitation only if that marker actually appears as a distinct HTTP response header — evidence the server decoded and spliced it into the raw response (CWE-113 / HTTP response splitting) |
+| `subdomain_takeover` | Enumerates common subdomains for a `CNAME` pointing at a well-known third-party host (GitHub Pages, Heroku, AWS S3, Shopify, Fastly, Azure Web Apps); confirms an actual dangling/unclaimed resource by matching each provider's distinctive "nothing registered here" error page, not merely the CNAME's existence |
+| `cache_poisoning` | Passive/heuristic, like `csrf`'s default mode: flags the two structural preconditions for web cache poisoning — an unkeyed `X-Forwarded-Host` header reflected into the response, and the response looking cacheable — from a single request. Deliberately does not attempt to actually poison a shared cache (that would risk serving injected content to real visitors); reported as a heuristic finding needing manual confirmation a shared cache sits in front of the response |
 
 ### Local-scan modules (`cyberlens scan-local`)
 
@@ -301,9 +348,14 @@ and `--auth-username` are given — a meaningful active CSRF PoC needs a real au
 session to forge against, not just permission to send POSTs; with only `--active-forms`
 (no login), it stays passive/structural, same as with neither flag.
 
-**Still out of scope:** mass-assignment probing and time-based blind injection
+**Still out of scope:** mass-assignment probing, time-based blind injection
 (SQLi/command/LDAP — deliberately skipped as too noisy/slow for an automated scan; see
-each module's docstring). Natural candidates for a future module.
+each module's docstring), and true HTTP request smuggling (proving a TE/CL framing
+desync needs raw socket-level control over an HTTP/1.1 connection that httpx's request
+model doesn't expose, plus differential timing against the target's *front-end*
+infrastructure specifically — a materially different, riskier technique than the
+single-request confirmations every other injection scanner here uses). Natural
+candidates for a future module.
 
 ## Architecture
 

@@ -16,20 +16,24 @@ from cyberlens.core.models import Finding, PassedControl, ScanResult
 from cyberlens.scanners.account_creation import AccountCreationScanner
 from cyberlens.scanners.base import BaseScanner, ScanContext
 from cyberlens.scanners.bfla import BFLAScanner
+from cyberlens.scanners.cache_poisoning import CachePoisoningScanner
 from cyberlens.scanners.clickjacking import ClickjackingScanner
 from cyberlens.scanners.command_injection import CommandInjectionScanner
 from cyberlens.scanners.crawler import CrawlerScanner
+from cyberlens.scanners.crlf_injection import CRLFInjectionScanner
 from cyberlens.scanners.csrf import CSRFScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
 from cyberlens.scanners.dns_hardening import DNSHardeningScanner
 from cyberlens.scanners.email_security import EmailSecurityScanner
 from cyberlens.scanners.headers import HeadersScanner
+from cyberlens.scanners.host_header_injection import HostHeaderInjectionScanner
 from cyberlens.scanners.idor import IdorScanner
 from cyberlens.scanners.infra_exposure import InfraExposureScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from cyberlens.scanners.ldap_injection import LDAPInjectionScanner
 from cyberlens.scanners.lfi import LFIScanner
 from cyberlens.scanners.nosql_injection import NoSQLInjectionScanner
+from cyberlens.scanners.open_redirect import OpenRedirectScanner
 from cyberlens.scanners.param_fuzzing import ParamFuzzingScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
@@ -38,6 +42,7 @@ from cyberlens.scanners.sri import SRIScanner
 from cyberlens.scanners.ssrf import SSRFScanner
 from cyberlens.scanners.ssti import SSTIScanner
 from cyberlens.scanners.storage import StorageScanner
+from cyberlens.scanners.subdomain_takeover import SubdomainTakeoverScanner
 from cyberlens.scanners.tls import TLSScanner
 from cyberlens.scanners.waf import WAFScanner
 from cyberlens.scanners.websocket import WebSocketScanner
@@ -74,6 +79,11 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "bfla": BFLAScanner,
     "ssrf": SSRFScanner,
     "lfi": LFIScanner,
+    "open_redirect": OpenRedirectScanner,
+    "host_header_injection": HostHeaderInjectionScanner,
+    "crlf_injection": CRLFInjectionScanner,
+    "subdomain_takeover": SubdomainTakeoverScanner,
+    "cache_poisoning": CachePoisoningScanner,
 }
 
 # Each stage runs its modules concurrently; stages run in order so that
@@ -91,6 +101,9 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "waf",
         "infra_exposure",
         "dns_hardening",
+        "host_header_injection",
+        "cache_poisoning",
+        "subdomain_takeover",
     ),
     ("discovery", "crawler"),
     (
@@ -112,6 +125,8 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "bfla",
         "ssrf",
         "lfi",
+        "open_redirect",
+        "crlf_injection",
     ),
 )
 
@@ -127,6 +142,8 @@ async def run_scan(
     auth_username: str | None = None,
     auth_password: str | None = None,
     on_progress: ProgressCallback | None = None,
+    max_concurrency: int | None = None,
+    delay: float = 0.0,
 ) -> ScanResult:
     """Run the selected scanner modules against `target` and return a ScanResult.
 
@@ -149,19 +166,24 @@ async def run_scan(
     CLI) can render live progress instead of a single opaque spinner for the
     whole scan. Called synchronously from within the scan's own event loop;
     must not block (a Rich Progress/Live update is fine, network I/O is not).
+
+    `max_concurrency`/`delay` throttle every httpx-based scanner's requests
+    through the shared client (see `core/http_client.py::build_client`) —
+    both default to unlimited/off, so a scan behaves exactly as before
+    unless the caller opts in.
     """
     selected = modules or list(ALL_SCANNERS.keys())
     unknown = set(selected) - set(ALL_SCANNERS.keys())
     if unknown:
         raise ValueError(f"Unknown scanner module(s): {', '.join(sorted(unknown))}")
 
-    client = build_client(timeout=timeout)
+    client = build_client(timeout=timeout, max_concurrency=max_concurrency, delay=delay)
     try:
         ctx = ScanContext(target=target, client=client, active_forms=active_forms)
         result = ScanResult(target=target, scan_date=datetime.date.today().isoformat())
 
         _notify(on_progress, "start", "preflight")
-        replacement_client = await _preflight(ctx, result, timeout)
+        replacement_client = await _preflight(ctx, result, timeout, max_concurrency, delay)
         _notify(on_progress, "done", "preflight")
         if replacement_client is not None:
             await client.aclose()
@@ -306,7 +328,11 @@ async def _authenticate(ctx: ScanContext, result: ScanResult, username: str, pas
 
 
 async def _preflight(
-    ctx: ScanContext, result: ScanResult, timeout: float
+    ctx: ScanContext,
+    result: ScanResult,
+    timeout: float,
+    max_concurrency: int | None = None,
+    delay: float = 0.0,
 ) -> httpx.AsyncClient | None:
     """Probe reachability of `ctx.target` before running any scanner.
 
@@ -355,7 +381,9 @@ async def _preflight(
             f"connectivity: TLS verification failed for {ctx.target} ({verification_error}); "
             "continuing the scan over an unverified connection so other checks can still run."
         )
-        return build_client(timeout=timeout, verify_tls=False)
+        return build_client(
+            timeout=timeout, verify_tls=False, max_concurrency=max_concurrency, delay=delay
+        )
     except httpx.HTTPError as exc:
         result.errors.append(f"connectivity: could not connect to {ctx.target}: {exc}")
         return None

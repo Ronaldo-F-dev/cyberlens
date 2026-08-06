@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from typer.testing import CliRunner
 
@@ -32,6 +34,8 @@ async def _fake_run_scan(
     auth_username=None,
     auth_password=None,
     on_progress=None,
+    max_concurrency=None,
+    delay=0.0,
 ):
     return _fake_scan_result()
 
@@ -145,6 +149,8 @@ def test_full_runs_every_module_with_active_forms(tmp_path, monkeypatch):
         auth_username=None,
         auth_password=None,
         on_progress=None,
+        max_concurrency=None,
+        delay=0.0,
     ):
         captured["modules"] = modules
         captured["active_forms"] = active_forms
@@ -238,6 +244,121 @@ def test_scan_accepts_french_language(tmp_path, monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert "Rapport de Pentest" in output_path.read_text()
+
+
+def test_scan_writes_sarif_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    output_path = tmp_path / "report.sarif"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--format",
+            "sarif",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(output_path.read_text())
+    assert data["runs"][0]["results"][0]["ruleId"] == "f1"
+
+
+def test_scan_ignore_drops_matching_finding(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--ignore",
+            "f1",
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(output_path.read_text())
+    assert data["findings"] == []
+
+
+def test_scan_baseline_diff_marks_new_and_resolved(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    baseline_path = tmp_path / "baseline.json"
+    baseline_result = _fake_scan_result()
+    baseline_result.findings[0].id = "already-fixed"
+    baseline_path.write_text(baseline_result.model_dump_json())
+
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--baseline",
+            str(baseline_path),
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Baseline Diff" in result.output
+    data = json.loads(output_path.read_text())
+    assert data["findings"][0]["baseline_status"] == "new"
+
+
+def test_scan_rejects_unreadable_baseline(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    bad_baseline = tmp_path / "not-json.txt"
+    bad_baseline.write_text("not valid json")
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--baseline", str(bad_baseline)],
+    )
+
+    assert result.exit_code == 1
+    assert "Could not read --baseline" in result.output
+
+
+def test_scan_rejects_negative_delay(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--delay", "-1"],
+    )
+
+    assert result.exit_code == 1
+    assert "--delay cannot be negative" in result.output
+
+
+def test_scan_rejects_zero_max_concurrency(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--max-concurrency", "0"],
+    )
+
+    assert result.exit_code == 1
+    assert "--max-concurrency must be at least 1" in result.output
 
 
 async def _fake_run_local_scan(path, modules=None, timeout=10.0, on_progress=None):
@@ -435,6 +556,8 @@ def test_auth_username_reads_password_from_env_var(tmp_path, monkeypatch):
         auth_username=None,
         auth_password=None,
         on_progress=None,
+        max_concurrency=None,
+        delay=0.0,
     ):
         captured["auth_username"] = auth_username
         captured["auth_password"] = auth_password
@@ -476,6 +599,8 @@ def test_auth_username_prompts_for_password_when_env_var_absent(tmp_path, monkey
         auth_username=None,
         auth_password=None,
         on_progress=None,
+        max_concurrency=None,
+        delay=0.0,
     ):
         captured["auth_password"] = auth_password
         return _fake_scan_result()

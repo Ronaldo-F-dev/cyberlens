@@ -1,7 +1,7 @@
 import json
 
 from cyberlens.core.models import Finding, PassedControl, ScanResult, Severity
-from cyberlens.reporting.generator import generate_report, render_html
+from cyberlens.reporting.generator import generate_report, render_html, render_sarif
 
 
 def _sample_result() -> ScanResult:
@@ -120,3 +120,39 @@ def test_generate_report_pdf(tmp_path):
     assert path.exists()
     assert path.stat().st_size > 1000
     assert path.read_bytes().startswith(b"%PDF")
+
+
+def test_render_sarif_structure():
+    sarif = render_sarif(_sample_result())
+
+    assert sarif["version"] == "2.1.0"
+    run = sarif["runs"][0]
+    assert run["tool"]["driver"]["name"] == "CyberLens"
+    rule = run["tool"]["driver"]["rules"][0]
+    assert rule["id"] == "f1"
+    assert rule["name"] == "Missing CSP"
+
+    result = run["results"][0]
+    assert result["ruleId"] == "f1"
+    assert result["level"] == "error"
+    assert result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == (
+        "https://example.invalid"
+    )
+    assert result["properties"]["severity"] == "HIGH"
+
+
+def test_render_sarif_deduplicates_rules_across_repeated_finding_ids():
+    result = _sample_result()
+    result.findings.append(result.findings[0].model_copy())
+
+    sarif = render_sarif(result)
+
+    assert len(sarif["runs"][0]["tool"]["driver"]["rules"]) == 1
+    assert len(sarif["runs"][0]["results"]) == 2
+
+
+def test_generate_report_sarif(tmp_path):
+    path = generate_report(_sample_result(), tmp_path / "report.sarif", "sarif")
+    data = json.loads(path.read_text())
+    assert data["version"] == "2.1.0"
+    assert data["runs"][0]["results"][0]["ruleId"] == "f1"

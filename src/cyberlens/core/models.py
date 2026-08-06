@@ -53,6 +53,11 @@ class Finding(BaseModel):
         "browser-based check confirmed the finding (e.g. XSS execution, a successful "
         "clickjacking iframe embed).",
     )
+    baseline_status: str | None = Field(
+        default=None,
+        description="'new' or 'existing', set by the CLI's `--baseline` diff against a "
+        "previous JSON report (see cli.py). None when no baseline was given.",
+    )
 
 
 class PassedControl(BaseModel):
