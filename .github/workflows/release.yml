@@ -149,10 +149,8 @@ jobs:
           mkdir -p "$HOME/smoke_project"
           echo "print('hi')" > "$HOME/smoke_project/app.py"
           cyberlens scan-local "$HOME/smoke_project" --no-ai-summary --format json -o "$HOME/smoke.json"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cyberlens-snap
-          path: ${{ steps.build.outputs.snap }}
+      # Publish before uploading the artifact: an exhausted Actions artifact
+      # quota must not block a Snap Store release (e.g. a security rebuild).
       - name: Publish to the Snap Store (edge channel)
         if: startsWith(github.ref, 'refs/tags/v') && env.HAS_SNAP_STORE_CREDS == 'true'
         env:
@@ -161,6 +159,10 @@ jobs:
         with:
           snap: ${{ steps.build.outputs.snap }}
           release: edge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyberlens-snap
+          path: ${{ steps.build.outputs.snap }}
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
