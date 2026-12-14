@@ -13,6 +13,8 @@ async def test_alg_none_jwt_flagged(http_client):
         return_value=Response(200, headers=[("set-cookie", f"session={forged}; Path=/")])
     )
     respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+    # No admin endpoint grants access, forged or not - no escalation to prove here.
+    respx.get(url__regex=r"https://target\.test/.+").mock(return_value=Response(404))
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await JWTAuthScanner().run(ctx)
@@ -27,11 +29,56 @@ async def test_weak_secret_jwt_flagged(http_client):
         return_value=Response(200, headers=[("set-cookie", f"session={weak_token}; Path=/")])
     )
     respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+    respx.get(url__regex=r"https://target\.test/.+").mock(return_value=Response(404))
 
     ctx = make_ctx("https://target.test/", http_client)
     output = await JWTAuthScanner().run(ctx)
 
     assert any(f.id == "jwt-weak-secret" for f in output.findings)
+
+
+@respx.mock
+async def test_alg_none_jwt_escalation_proven_when_admin_endpoint_accepts_forged_token(http_client):
+    forged = jwt.encode({"sub": "user"}, key="", algorithm="none")
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={forged}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+
+    def admin_side_effect(request):
+        if "session" in request.headers.get("cookie", ""):
+            return Response(200, text="<html><body>Admin dashboard</body></html>")
+        return Response(403, text="<html><body>Forbidden</body></html>")
+
+    respx.get("https://target.test/console").mock(side_effect=admin_side_effect)
+    respx.get(url__regex=r"https://target\.test/(?!console$).+").mock(return_value=Response(404))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    escalation = [f for f in output.findings if f.id.startswith("jwt-privilege-escalation-proven-")]
+    assert len(escalation) == 1
+    assert "console" in escalation[0].affected_endpoint
+    assert escalation[0].cwe == "CWE-863"
+
+
+@respx.mock
+async def test_weak_secret_jwt_escalation_not_claimed_when_no_admin_endpoint_is_gained(http_client):
+    weak_token = jwt.encode({"sub": "user"}, key="secret", algorithm="HS256")
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={weak_token}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+    # Every admin candidate is reachable anonymously too (e.g. a public status page) -
+    # nothing distinguishes the forged token, so no escalation proof should be claimed.
+    respx.get(url__regex=r"https://target\.test/.+").mock(
+        return_value=Response(200, text="<html><body>public info</body></html>")
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    assert not any(f.id.startswith("jwt-privilege-escalation-proven-") for f in output.findings)
 
 
 @respx.mock
