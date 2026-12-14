@@ -13,7 +13,12 @@ async def test_anonymous_access_to_admin_path_confirmed(http_client):
         return_value=Response(404, text=_NOT_FOUND_TEXT)
     )
     respx.get("https://target.test/actuator/env").mock(
-        return_value=Response(200, text="<html><body>" + "server.port=8080 " * 30 + "</body></html>")
+        return_value=Response(
+            200,
+            text="<html><head><title>Environment</title></head><body>"
+            + "server.port=8080 " * 30
+            + "</body></html>",
+        )
     )
     # every other candidate path: same as baseline (soft-404-safe) or a real 404
     respx.get(url__regex=r"https://target\.test/.*").mock(return_value=Response(404, text=_NOT_FOUND_TEXT))
@@ -26,6 +31,7 @@ async def test_anonymous_access_to_admin_path_confirmed(http_client):
     assert len(confirmed) == 1
     assert confirmed[0].cwe == "CWE-862"
     assert "actuator/env" in confirmed[0].affected_endpoint
+    assert "Environment" in confirmed[0].evidence
 
 
 @respx.mock
@@ -87,9 +93,9 @@ async def test_authenticated_only_access_flagged_as_heuristic(http_client):
 
 
 async def test_no_candidates_yields_passed_control(http_client, monkeypatch):
-    import cyberlens.scanners.bfla as bfla_module
+    import cyberlens.core.admin_candidates as admin_candidates_module
 
-    monkeypatch.setattr(bfla_module, "_CANDIDATE_PATHS", ())
+    monkeypatch.setattr(admin_candidates_module, "CANDIDATE_PATHS", ())
     ctx = make_ctx("https://target.test/", http_client)
 
     output = await BFLAScanner().run(ctx)

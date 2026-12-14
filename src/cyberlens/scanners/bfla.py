@@ -11,14 +11,19 @@ authenticated non-admin session (a weaker, heuristic signal, since this
 tool has no way to know whether that account is legitimately an
 administrator).
 
-Candidates come from two sources: a short list of common admin/
-management path conventions across popular frameworks (Django admin,
-Spring Boot Actuator, generic REST admin namespaces, ...), plus any
-admin-sounding API endpoint `crawler.py` observed being called for real
-(`ctx.observed_get_requests`) — reusing the same infrastructure `idor.py`
-relies on. Uses the same soft-404-baseline technique as `discovery.py` so
-a JS-SPA that serves the same 200 shell for every path doesn't get
-flagged as "every admin path is reachable".
+Candidates come from a shared list of common admin/management path
+conventions across popular frameworks (Django admin, Spring Boot Actuator,
+generic REST admin namespaces, ...), plus any admin-sounding API endpoint
+`crawler.py` observed being called for real (`ctx.observed_get_requests`)
+— see `core/admin_candidates.py`, shared with `jwt_auth.py`'s
+privilege-escalation-proof check. Uses the same soft-404-baseline
+technique as `discovery.py` so a JS-SPA that serves the same 200 shell
+for every path doesn't get flagged as "every admin path is reachable".
+
+A confirmed finding's evidence includes a concrete snippet of what was
+actually retrieved (the page's own `<title>` or first heading, when one
+is present) rather than just "content differs from baseline" — proof of
+*what* was accessed, not only that *something* was.
 
 GET-only, so no `--active-forms` gate needed.
 """
@@ -32,6 +37,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from cyberlens.core.admin_candidates import GATE_MARKERS, select_admin_candidates
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
@@ -40,28 +46,10 @@ _MAX_CANDIDATES = 21  # the 16 curated paths below, plus room for a few observed
 _LENGTH_TOLERANCE_BYTES = 32
 _TIMEOUT_SECONDS = 10.0
 
-_CANDIDATE_PATHS = (
-    "/wp-admin/",
-    "/administrator/",
-    "/api/admin",
-    "/api/admin/users",
-    "/api/v1/admin",
-    "/manage",
-    "/management",
-    "/console",
-    "/actuator",
-    "/actuator/env",
-    "/actuator/health",
-    "/_admin",
-    "/superadmin",
-    "/api/internal",
-    "/cpanel",
-    "/phpmyadmin",
-)
-_ADMIN_KEYWORD_RE = re.compile(
-    r"admin|manage|internal|staff|moderator|superuser|privileged|backoffice", re.IGNORECASE
-)
-_GATE_MARKERS = ("login", "sign in", "log in", "unauthorized", "access denied", "forbidden")
+_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_HEADING_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]+>")
+_MAX_SNIPPET_LENGTH = 120
 
 
 class BFLAScanner(BaseScanner):
@@ -69,7 +57,7 @@ class BFLAScanner(BaseScanner):
 
     async def run(self, ctx: ScanContext) -> ScannerOutput:
         output = ScannerOutput()
-        candidates = _select_candidates(ctx)
+        candidates = select_admin_candidates(ctx, _MAX_CANDIDATES)
 
         if not candidates:
             output.passed_controls.append(
@@ -118,7 +106,7 @@ class BFLAScanner(BaseScanner):
             )
 
         if _looks_functional(anon_response, baseline):
-            return self._finding(url, "an anonymous visitor", heuristic=False), None
+            return self._finding(url, "an anonymous visitor", heuristic=False, response=anon_response), None
 
         if ctx.authenticated:
             try:
@@ -131,6 +119,7 @@ class BFLAScanner(BaseScanner):
                         url,
                         "the authenticated test account — verify it isn't legitimately an administrator",
                         heuristic=True,
+                        response=auth_response,
                     ),
                     None,
                 )
@@ -142,7 +131,9 @@ class BFLAScanner(BaseScanner):
             label=f"No BFLA confirmed on {urlparse(url).path}", detail=detail, scanner=self.name
         )
 
-    def _finding(self, url: str, who: str, heuristic: bool) -> Finding:
+    def _finding(
+        self, url: str, who: str, heuristic: bool, response: httpx.Response
+    ) -> Finding:
         score = 5.3 if heuristic else 8.1
         title = (
             "Possible Broken Function Level Authorization (Needs Manual Verification)"
@@ -153,6 +144,10 @@ class BFLAScanner(BaseScanner):
             "AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N" if heuristic else "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N"
         )
         digest = hashlib.sha1(url.encode()).hexdigest()[:10]
+        snippet = _extract_proof_snippet(response)
+        evidence = f"GET {url} -> content distinct from the site's not-found baseline, with no login-gate marker in the response."
+        if snippet:
+            evidence += f" Retrieved content: \"{snippet}\" — proof of what was actually accessed, not just that something was."
         return Finding(
             id=f"bfla-{'heuristic' if heuristic else 'confirmed'}-{digest}",
             title=title,
@@ -163,8 +158,7 @@ class BFLAScanner(BaseScanner):
             description=f"An admin/management-looking function at {url} responded with what "
             f"looks like real functional content to {who}, instead of a login gate or "
             "permission error.",
-            evidence=f"GET {url} -> content distinct from the site's not-found baseline, with "
-            "no login-gate marker in the response.",
+            evidence=evidence,
             impact="A privileged administrative function reachable by users who shouldn't have "
             "access to it can lead to full application compromise, depending on what the "
             "function actually does.",
@@ -175,22 +169,18 @@ class BFLAScanner(BaseScanner):
         )
 
 
-def _select_candidates(ctx: ScanContext) -> list[str]:
-    seen: set[str] = set()
-    candidates: list[str] = []
-
-    for path in _CANDIDATE_PATHS:
-        url = urljoin(ctx.target, path)
-        if url not in seen:
-            seen.add(url)
-            candidates.append(url)
-
-    for url in ctx.observed_get_requests:
-        if url not in seen and _ADMIN_KEYWORD_RE.search(urlparse(url).path):
-            seen.add(url)
-            candidates.append(url)
-
-    return candidates[:_MAX_CANDIDATES]
+def _extract_proof_snippet(response: httpx.Response) -> str | None:
+    """Pull a short, human-readable piece of concrete content out of a response —
+    its `<title>` or first `<h1>` — as proof of *what* was retrieved, not only that
+    the response differed from a baseline."""
+    body = response.text
+    match = _TITLE_RE.search(body) or _HEADING_RE.search(body)
+    if not match:
+        return None
+    text = _TAG_RE.sub("", match.group(1)).strip()
+    if not text:
+        return None
+    return text[:_MAX_SNIPPET_LENGTH]
 
 
 def _looks_functional(response: httpx.Response, baseline: dict | None) -> bool:
@@ -205,4 +195,4 @@ def _looks_functional(response: httpx.Response, baseline: dict | None) -> bool:
             return False
 
     body = response.text.lower()
-    return not any(marker in body for marker in _GATE_MARKERS)
+    return not any(marker in body for marker in GATE_MARKERS)
