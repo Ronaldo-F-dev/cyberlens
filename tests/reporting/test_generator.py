@@ -50,6 +50,32 @@ def test_render_html_omits_screenshot_section_when_absent():
     assert "Evidence (Screenshot)" not in html
 
 
+def test_render_html_shows_mitre_attack_badge_when_mapped():
+    result = _sample_result()
+    result.findings[0].id = "sqli-error-based-abc123"
+
+    html = render_html(result)
+
+    assert "MITRE ATT&amp;CK" in html or "MITRE ATT&CK" in html
+    assert "T1190" in html
+    assert "Exploit Public-Facing Application" in html
+
+
+def test_render_html_omits_mitre_attack_line_when_unmapped():
+    html = render_html(_sample_result())  # id "f1" has no ATT&CK entry
+    assert "MITRE ATT&amp;CK" not in html and "MITRE ATT&CK" not in html
+
+
+def test_render_markdown_shows_mitre_attack_line_when_mapped():
+    result = _sample_result()
+    result.findings[0].id = "sqli-error-based-abc123"
+
+    md = render_markdown(result)
+
+    assert "MITRE ATT&CK" in md
+    assert "T1190" in md
+
+
 def test_render_html_uses_ai_summary_when_present():
     result = _sample_result()
     result.ai_executive_summary = "This is the AI-written narrative summary."
@@ -139,6 +165,40 @@ def test_render_sarif_structure():
         "https://example.invalid"
     )
     assert result["properties"]["severity"] == "HIGH"
+
+
+def test_render_sarif_includes_mitre_attack_mapping():
+    result = _sample_result()
+    result.findings.append(
+        Finding(
+            id="sqli-error-based-abc123",
+            title="SQL Injection (Error-Based)",
+            severity=Severity.CRITICAL,
+            cwe="CWE-89",
+            description="desc",
+            scanner="sqli",
+        )
+    )
+
+    sarif = render_sarif(result)
+
+    run_rules = sarif["runs"][0]["tool"]["driver"]["rules"]
+    sqli_rule = next(r for r in run_rules if r["id"] == "sqli-error-based-abc123")
+    assert "attack:T1190" in sqli_rule["properties"]["tags"]
+
+    sqli_result = next(
+        r for r in sarif["runs"][0]["results"] if r["ruleId"] == "sqli-error-based-abc123"
+    )
+    assert sqli_result["properties"]["mitreAttack"] == [
+        {"id": "T1190", "name": "Exploit Public-Facing Application", "tactic": "TA0001 Initial Access"}
+    ]
+
+    # The pre-existing sample finding ("f1") has no mapping — stays an empty list,
+    # not an error.
+    missing_rule = next(r for r in run_rules if r["id"] == "f1")
+    assert "properties" in missing_rule
+    first_result = sarif["runs"][0]["results"][0]
+    assert first_result["properties"]["mitreAttack"] == []
 
 
 def test_render_sarif_deduplicates_rules_across_repeated_finding_ids():

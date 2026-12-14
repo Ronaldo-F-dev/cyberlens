@@ -82,6 +82,7 @@ def render_sarif(result: ScanResult) -> dict[str, Any]:
 
     for finding in result.findings:
         rule_id = finding.id
+        attack_tags = [f"attack:{t.id}" for t in finding.attack_techniques]
         if rule_id not in rule_ids_seen:
             rule_ids_seen[rule_id] = None
             rules.append(
@@ -91,7 +92,9 @@ def render_sarif(result: ScanResult) -> dict[str, Any]:
                     "shortDescription": {"text": finding.title},
                     "fullDescription": {"text": finding.description},
                     "help": {"text": finding.remediation or finding.description},
-                    "properties": {"tags": [finding.cwe] if finding.cwe else []},
+                    "properties": {
+                        "tags": ([finding.cwe] if finding.cwe else []) + attack_tags
+                    },
                 }
             )
 
@@ -108,6 +111,14 @@ def render_sarif(result: ScanResult) -> dict[str, Any]:
                     "severity": finding.severity.value,
                     "cvssScore": finding.cvss_score,
                     "scanner": finding.scanner,
+                    "mitreAttack": [
+                        {
+                            "id": t.id,
+                            "name": t.name,
+                            "tactic": f"{t.tactic_id} {t.tactic_name}",
+                        }
+                        for t in finding.attack_techniques
+                    ],
                 },
             }
         )
