@@ -2,7 +2,7 @@ import respx
 from httpx import Response
 
 from cyberlens.core.models import DiscoveredForm, FormField
-from cyberlens.scanners.sqli import _BOOLEAN_FALSE, SQLiScanner
+from cyberlens.scanners.sqli import _BOOLEAN_FALSE, _MAX_UNION_COLUMNS, SQLiScanner
 from tests.conftest import make_ctx
 
 
@@ -187,3 +187,100 @@ async def test_error_based_sqli_verify_is_a_noop(http_client):
     await SQLiScanner().verify(ctx, finding)
 
     assert finding.verification_status is None
+
+
+def _boolean_blind_plus_union(query_columns: int, marker_position: int):
+    """Builds a side_effect that triggers the boolean-blind heuristic, reports a
+    3-column query to the ORDER BY probe, and reflects the UNION marker verbatim only
+    when it lands in `marker_position` (0-indexed) of a `query_columns`-column UNION
+    SELECT — a reasonably faithful stand-in for a real vulnerable query."""
+
+    def side_effect(request):
+        value = _param_value(request, "id")
+        if value is None:
+            return Response(200, text="<html>" + "result " * 200 + "</html>")
+
+        if value == _BOOLEAN_FALSE:
+            return Response(200, text="<html>no results</html>")
+
+        if value.startswith("' ORDER BY "):
+            n = int(value.removeprefix("' ORDER BY ").split("--")[0])
+            if n > query_columns:
+                return Response(200, text="You have an error in your SQL syntax near MySQL")
+            return Response(200, text="<html>" + "result " * 200 + "</html>")
+
+        if value.startswith("' UNION SELECT "):
+            columns = value.removeprefix("' UNION SELECT ").split("--")[0].split(",")
+            if len(columns) == query_columns and columns[marker_position].startswith("'cl"):
+                marker = columns[marker_position].strip("'")
+                return Response(200, text=f"<html>{marker}</html>")
+            return Response(200, text="<html>" + "result " * 200 + "</html>")
+
+        return Response(200, text="<html>" + "result " * 200 + "</html>")
+
+    return side_effect
+
+
+@respx.mock
+async def test_boolean_based_sqli_upgraded_to_union_based_when_confirmable(http_client):
+    respx.get(url__regex=r"https://target\.test/product.*").mock(
+        side_effect=_boolean_blind_plus_union(query_columns=3, marker_position=1)
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    ctx.discovered_pages.add("https://target.test/product?id=1")
+
+    output = await SQLiScanner().run(ctx)
+
+    assert len(output.findings) == 1
+    finding = output.findings[0]
+    assert finding.id.startswith("sqli-union-based-")
+    assert "Needs Manual Verification" not in finding.title
+    assert "3 column" in finding.evidence
+    assert "column 2" in finding.evidence  # position reported 1-indexed in evidence
+
+
+@respx.mock
+async def test_boolean_based_sqli_falls_back_when_union_cannot_be_confirmed(http_client):
+    def side_effect(request):
+        value = _param_value(request, "id")
+        if value == _BOOLEAN_FALSE:
+            return Response(200, text="<html>no results</html>")
+        # Every ORDER BY probe up to the cap succeeds silently — this stand-in
+        # database never errors on an out-of-range column, so column count can't be
+        # determined and the UNION confirmation must not be attempted.
+        return Response(200, text="<html>" + "result " * 200 + "</html>")
+
+    respx.get(url__regex=r"https://target\.test/product.*").mock(side_effect=side_effect)
+
+    ctx = make_ctx("https://target.test/", http_client)
+    ctx.discovered_pages.add("https://target.test/product?id=1")
+
+    output = await SQLiScanner().run(ctx)
+
+    assert len(output.findings) == 1
+    finding = output.findings[0]
+    assert finding.id.startswith("sqli-boolean-blind-")
+    assert "Needs Manual Verification" in finding.title
+
+
+@respx.mock
+async def test_union_column_count_probe_is_capped(http_client):
+    calls = {"order_by": 0}
+
+    def side_effect(request):
+        value = _param_value(request, "id")
+        if value == _BOOLEAN_FALSE:
+            return Response(200, text="<html>no results</html>")
+        if value and value.startswith("' ORDER BY "):
+            calls["order_by"] += 1
+        return Response(200, text="<html>" + "result " * 200 + "</html>")
+
+    respx.get(url__regex=r"https://target\.test/product.*").mock(side_effect=side_effect)
+
+    ctx = make_ctx("https://target.test/", http_client)
+    ctx.discovered_pages.add("https://target.test/product?id=1")
+
+    await SQLiScanner().run(ctx)
+
+    assert calls["order_by"] == _MAX_UNION_COLUMNS

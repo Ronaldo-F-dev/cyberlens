@@ -1,17 +1,32 @@
-"""SQL injection testing: error-based (high confidence) and boolean-based
-blind (heuristic, flagged as needing manual verification).
+"""SQL injection testing: error-based (high confidence), boolean-based blind
+(heuristic, flagged as needing manual verification), and a UNION-based
+confirmation step that upgrades a boolean-blind hit into deterministic proof
+when the underlying query allows it.
 
 Tests every GET-based input always (query parameters, GET forms). POST
 form fields are only tested when `ctx.active_forms` is enabled (set via
 `--active-forms`), since submitting a form is a real HTTP request that
 could trigger a side effect if the form performs a state-changing action.
 
+The UNION-based step only runs for a parameter the boolean-blind heuristic
+already flagged — never on every parameter — so its extra requests (ORDER BY
+column-count probing, capped at `_MAX_UNION_COLUMNS`, then one UNION SELECT
+per candidate column) only add footprint where a hit is already suspected. It
+determines the query's column count, then injects a unique marker literal
+into each column position in turn until it's reflected verbatim in the
+response — real proof the attacker controls what the database returns, not
+an inferred side channel. When it succeeds the boolean-blind finding is
+replaced by a deterministic one; when it can't confirm (wrong assumptions
+about the query shape, output not reflected in the page, etc.) the original
+heuristic finding is still reported, unchanged.
+
 Deliberately does not attempt time-based blind SQLi (e.g. SLEEP()/
 WAITFOR/pg_sleep payloads): while a standard technique, it means
 deliberately loading the target's database for several seconds per
 parameter tested, which is a heavier footprint than the rest of this
-tool's checks default to. Error-based and boolean-based already catch
-the common cases without that cost.
+tool's checks default to. Error-based, boolean-based, and the bounded
+UNION-based confirmation above already catch the common cases without
+that cost.
 """
 
 from __future__ import annotations
@@ -28,6 +43,7 @@ from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
 _MAX_CANDIDATES = 15
 _LENGTH_TOLERANCE_BYTES = 40
+_MAX_UNION_COLUMNS = 8
 
 _ERROR_PAYLOAD = "'"
 _BOOLEAN_TRUE = "' OR '1'='1'-- -"
@@ -81,8 +97,9 @@ class SQLiScanner(BaseScanner):
                 PassedControl(
                     label="No SQL injection detected",
                     detail=f"Tested {len(get_candidates)} GET parameter(s) and {len(post_forms)} "
-                    "POST form(s) with error-based and boolean-based blind payloads; none "
-                    "indicated injection.",
+                    "POST form(s) with error-based and boolean-based blind payloads "
+                    "(with a UNION-based confirmation attempt on any boolean-blind hit); "
+                    "none indicated injection.",
                     scanner=self.name,
                 )
             )
@@ -181,7 +198,52 @@ async def _run_probes(
         return None
 
     if _looks_boolean_injectable(baseline, true_response, false_response):
+        union_finding = await _confirm_union_based(fetch, param_name, location, method)
+        if union_finding:
+            return union_finding
         return _boolean_based_finding(param_name, location, method, verify_context)
+
+    return None
+
+
+async def _detect_union_column_count(fetch) -> int | None:
+    """Increments an `ORDER BY N` payload until the database errors on a column index
+    past the query's actual column count, returning that count (N - 1). Capped at
+    `_MAX_UNION_COLUMNS` — if no error shows up by then, returns None rather than
+    guessing (e.g. this DB/driver doesn't error on an out-of-range ORDER BY the way
+    MySQL/PostgreSQL/MSSQL/SQLite typically do, or the query has more columns than the
+    cap covers)."""
+    for n in range(1, _MAX_UNION_COLUMNS + 1):
+        try:
+            response = await fetch(f"' ORDER BY {n}-- -")
+        except httpx.HTTPError:
+            return None
+        if _match_sql_error(response.text):
+            return n - 1 if n > 1 else None
+    return None
+
+
+async def _confirm_union_based(fetch, param_name: str, location: str, method: str) -> Finding | None:
+    """Only called once the boolean-blind heuristic already flagged `param_name` — see
+    this module's docstring for why the extra requests below are bounded to that case.
+    Injects a unique marker literal into each column position of a UNION SELECT in turn
+    until it's reflected verbatim in the response, which is deterministic proof (not a
+    side-channel inference) that the attacker controls the query's output."""
+    column_count = await _detect_union_column_count(fetch)
+    if not column_count:
+        return None
+
+    marker = f"cl{hashlib.sha1(f'{method}:{location}:{param_name}'.encode()).hexdigest()[:8]}"
+    for position in range(column_count):
+        columns = ["NULL"] * column_count
+        columns[position] = f"'{marker}'"
+        payload = f"' UNION SELECT {','.join(columns)}-- -"
+        try:
+            response = await fetch(payload)
+        except httpx.HTTPError:
+            continue
+        if marker in response.text:
+            return _union_based_finding(param_name, location, method, column_count, position + 1, marker)
 
     return None
 
@@ -230,6 +292,35 @@ def _error_based_finding(param_name: str, location: str, signature: str, method:
         f"signature matched: {signature!r}",
         impact="An attacker can manipulate the SQL query to read, modify, or delete arbitrary "
         "data, and in some configurations achieve remote code execution via the database.",
+        remediation="Use parameterized queries/prepared statements exclusively; never "
+        "concatenate user input into SQL strings. Disable verbose database error output in "
+        "production.",
+        affected_endpoint=location,
+    )
+
+
+def _union_based_finding(
+    param_name: str, location: str, method: str, column_count: int, position: int, marker: str
+) -> Finding:
+    score = 9.8
+    return Finding(
+        id=f"sqli-union-based-{hashlib.sha1(f'{method}:{location}:{param_name}'.encode()).hexdigest()[:10]}",
+        title=f"SQL Injection (UNION-Based, Data Exfiltration Confirmed) in '{param_name}'",
+        severity=severity_from_score(score),
+        cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        cvss_score=score,
+        cwe="CWE-89",
+        description=f"Appending a UNION SELECT to '{param_name}' (the query has "
+        f"{column_count} column(s)) injects an arbitrary literal value into column "
+        f"{position} of the page's own output — proof the attacker fully controls what "
+        "the database returns, not just that the query is malformed.",
+        evidence=f"{method} {location}: ORDER BY probing found {column_count} column(s); "
+        f"a UNION SELECT with marker {marker!r} placed in column {position} was reflected "
+        "verbatim in the response body.",
+        impact="An attacker can read arbitrary data from any table the database user can "
+        "access (not just the query's own table/columns) by substituting their own SELECT "
+        "into the UNION — the strongest form of SQL injection, confirmed here with a "
+        "literal proof payload rather than inferred from a side channel.",
         remediation="Use parameterized queries/prepared statements exclusively; never "
         "concatenate user input into SQL strings. Disable verbose database error output in "
         "production.",
