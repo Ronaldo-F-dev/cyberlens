@@ -364,6 +364,15 @@ def scan(
         "variable, or prompted for interactively (hidden input) if that's not set — "
         "never pass it as a CLI argument, it would end up in shell history.",
     ),
+    session_file: Path = typer.Option(
+        None,
+        "--session-file",
+        help="Scan as an already-authenticated user, from a session you captured by "
+        "logging in yourself in a real browser — for logins --auth-username can't get "
+        "through (SSO, MFA, a CAPTCHA). Pass a Playwright storage_state JSON file, e.g. "
+        "from `playwright codegen --save-storage=session.json <url>` (log in in the "
+        "window that opens, then close it). Cannot be combined with --auth-username.",
+    ),
     delay: float = typer.Option(
         0.0,
         "--delay",
@@ -457,6 +466,14 @@ def scan(
         console.print("[red]--delay cannot be negative.[/red]")
         raise typer.Exit(code=1)
 
+    if session_file is not None and auth_username:
+        console.print("[red]--session-file cannot be combined with --auth-username.[/red]")
+        raise typer.Exit(code=1)
+
+    if session_file is not None and not session_file.is_file():
+        console.print(f"[red]--session-file {session_file} does not exist.[/red]")
+        raise typer.Exit(code=1)
+
     baseline_result = None
     if baseline is not None:
         try:
@@ -496,6 +513,7 @@ def scan(
                 max_concurrency,
                 delay,
                 verify,
+                session_file,
             )
         )
 
@@ -659,6 +677,7 @@ async def _scan_and_summarize(
     max_concurrency: int | None = None,
     delay: float = 0.0,
     verify: bool = True,
+    session_file: Path | None = None,
 ) -> ScanResult:
     result = await run_scan(
         target,
@@ -667,6 +686,7 @@ async def _scan_and_summarize(
         active_forms=active_forms,
         auth_username=auth_username,
         auth_password=auth_password,
+        session_file=session_file,
         on_progress=on_progress,
         max_concurrency=max_concurrency,
         delay=delay,

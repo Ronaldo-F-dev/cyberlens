@@ -37,6 +37,7 @@ async def _fake_run_scan(
     max_concurrency=None,
     delay=0.0,
     verify=True,
+    session_file=None,
 ):
     return _fake_scan_result()
 
@@ -153,6 +154,7 @@ def test_full_runs_every_module_with_active_forms(tmp_path, monkeypatch):
         max_concurrency=None,
         delay=0.0,
         verify=True,
+        session_file=None,
     ):
         captured["modules"] = modules
         captured["active_forms"] = active_forms
@@ -358,6 +360,89 @@ def test_scan_rejects_unreadable_baseline(tmp_path, monkeypatch):
 
     assert result.exit_code == 1
     assert "Could not read --baseline" in result.output
+
+
+def test_scan_rejects_session_file_combined_with_auth_username(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+    session_path = tmp_path / "session.json"
+    session_path.write_text("{}")
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--session-file",
+            str(session_path),
+            "--auth-username",
+            "tester@example.com",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "cannot be combined with --auth-username" in result.output
+
+
+def test_scan_rejects_missing_session_file(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--session-file",
+            "/no/such/session.json",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "does not exist" in result.output
+
+
+def test_scan_passes_session_file_through_to_run_scan(tmp_path, monkeypatch):
+    captured = {}
+
+    async def _capturing_run_scan(
+        target,
+        modules=None,
+        timeout=10.0,
+        active_forms=False,
+        auth_username=None,
+        auth_password=None,
+        on_progress=None,
+        max_concurrency=None,
+        delay=0.0,
+        verify=True,
+        session_file=None,
+    ):
+        captured["session_file"] = session_file
+        return _fake_scan_result()
+
+    monkeypatch.setattr(cli_module, "run_scan", _capturing_run_scan)
+    session_path = tmp_path / "session.json"
+    session_path.write_text("{}")
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--session-file",
+            str(session_path),
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["session_file"] == session_path
 
 
 def test_scan_rejects_negative_delay(monkeypatch):
@@ -582,6 +667,7 @@ def test_auth_username_reads_password_from_env_var(tmp_path, monkeypatch):
         max_concurrency=None,
         delay=0.0,
         verify=True,
+        session_file=None,
     ):
         captured["auth_username"] = auth_username
         captured["auth_password"] = auth_password
@@ -626,6 +712,7 @@ def test_auth_username_prompts_for_password_when_env_var_absent(tmp_path, monkey
         max_concurrency=None,
         delay=0.0,
         verify=True,
+        session_file=None,
     ):
         captured["auth_password"] = auth_password
         return _fake_scan_result()
