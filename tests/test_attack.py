@@ -8,6 +8,11 @@ def test_sqli_error_based_maps_to_exploit_public_facing_application():
     assert techniques[0].tactic_id == "TA0001"
 
 
+def test_sqli_union_based_maps_to_data_collection_too():
+    techniques = techniques_for("sqli-union-based-abc123")
+    assert [t.id for t in techniques] == ["T1190", "T1213"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []

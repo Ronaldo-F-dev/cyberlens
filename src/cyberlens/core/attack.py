@@ -92,6 +92,7 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     # Injection / remote code paths — a confirmed hit means the application itself was
     # exploited, and for sqli/nosql no better single technique than T1190 applies.
     ("sqli-error-based-", ("T1190",)),
+    ("sqli-union-based-", ("T1190", "T1213")),  # confirmed data exfiltration, not just a crash
     ("sqli-boolean-blind-", ("T1190",)),
     ("nosql-error-based-", ("T1190",)),
     ("nosql-boolean-blind-", ("T1190",)),
