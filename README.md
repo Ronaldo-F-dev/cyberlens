@@ -297,6 +297,24 @@ Both `scan` and `scan-local` support:
   is `evidence` itself, left byte-for-byte verbatim inside a fenced code block, which
   Markdown always renders as literal text regardless.
 
+### MITRE ATT&CK mapping
+
+Every finding carries an `attack_techniques` list (visible in the PDF/HTML/Markdown
+report as a "MITRE ATT&CK" line, and in JSON/SARIF output — SARIF also gets an
+`attack:<id>` tag alongside the CWE tag on each rule) mapping it to the MITRE ATT&CK
+Enterprise technique(s) (https://attack.mitre.org) closest to how it's actually
+exploited in practice: e.g. a confirmed SQL injection is tagged `T1190 - Exploit
+Public-Facing Application (Initial Access)`, a dangling-CNAME subdomain takeover is
+tagged `T1584.001 - Compromise Infrastructure: Domains (Resource Development)`.
+
+This is an approximation, same as in other scanners that attach ATT&CK tags to their
+findings: ATT&CK models post-compromise adversary behavior, not web application
+weaknesses, so there's rarely a single "correct" technique for a given finding. A
+finding with no reasonably direct equivalent (CSRF, a missing `Cache-Control` header,
+certificate expiry, ...) is left unmapped — an empty list — rather than forced into a
+technique that doesn't really fit. See `core/attack.py`'s module docstring for the full
+mapping table and the reasoning behind each entry.
+
 ## What it checks
 
 ### Live-target modules (`cyberlens scan`)
