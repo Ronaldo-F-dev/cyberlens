@@ -45,11 +45,14 @@ _SUBMIT_SETTLE_TIMEOUT_MS = 5_000
 _LOGIN_URL_MARKERS = (
     "login", "signin", "sign-in", "sign_in", "connexion", "se-connecter", "se_connecter",
 )
-_ERROR_MARKERS = (
+# Public (not account_creation.py's own _ERROR_MARKERS/_SUCCESS_MARKERS, which are
+# registration-specific): also used by scanners/sqli_auth_bypass.py, which submits
+# the same kind of login form but with injection payloads instead of real credentials.
+LOGIN_ERROR_MARKERS = (
     "invalid", "incorrect", "wrong password", "wrong email", "error", "erreur",
     "identifiants incorrects", "mot de passe incorrect", "échec", "failed", "unauthorized",
 )
-_SUCCESS_MARKERS = (
+LOGIN_SUCCESS_MARKERS = (
     "welcome", "bienvenue", "logout", "déconnexion", "log out", "se déconnecter",
     "my account", "mon compte", "dashboard", "tableau de bord", "profil",
 )
@@ -152,7 +155,7 @@ async def _perform_login(ctx: ScanContext, browser, candidate, username: str, pa
         final_html = await page.content()
         final_url = page.url
 
-        if not looks_successful(final_html, final_url, original_url, _ERROR_MARKERS, _SUCCESS_MARKERS):
+        if not looks_successful(final_html, final_url, original_url, LOGIN_ERROR_MARKERS, LOGIN_SUCCESS_MARKERS):
             return False, f"login at {candidate.page_url} did not appear to succeed"
 
         # Correct the stored form's method/action with what actually got sent,
