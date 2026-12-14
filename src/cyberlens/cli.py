@@ -392,6 +392,15 @@ def scan(
         help="Finding ID to drop from the results before reporting (repeatable). Use for "
         "accepted-risk findings or confirmed false positives you don't want to see again.",
     ),
+    verify: bool = typer.Option(
+        True,
+        "--verify/--no-verify",
+        help="Re-probe heuristic findings (currently the boolean-blind SQLi/NoSQLi checks) "
+        "with a fresh, independent request before reporting, marking each as reproduced, "
+        "not reproduced, or failed to re-probe — never dropped automatically either way. "
+        "A handful of extra requests already sent once during the scan, not new attack "
+        "surface. Disable for a slightly faster scan.",
+    ),
 ) -> None:
     """Scan TARGET and write a security report to OUTPUT."""
     if full and modules:
@@ -486,6 +495,7 @@ def scan(
                 on_progress,
                 max_concurrency,
                 delay,
+                verify,
             )
         )
 
@@ -648,6 +658,7 @@ async def _scan_and_summarize(
     on_progress=None,
     max_concurrency: int | None = None,
     delay: float = 0.0,
+    verify: bool = True,
 ) -> ScanResult:
     result = await run_scan(
         target,
@@ -659,6 +670,7 @@ async def _scan_and_summarize(
         on_progress=on_progress,
         max_concurrency=max_concurrency,
         delay=delay,
+        verify=verify,
     )
 
     if ai_summary:

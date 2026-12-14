@@ -58,6 +58,28 @@ class Finding(BaseModel):
         description="'new' or 'existing', set by the CLI's `--baseline` diff against a "
         "previous JSON report (see cli.py). None when no baseline was given.",
     )
+    verification_status: str | None = Field(
+        default=None,
+        description="Set by the post-scan verification stage (core/verification.py), for "
+        "findings whose scanner implements `verify()`: 'reproduced' (the condition that "
+        "produced this finding held again on a fresh, independent re-probe), "
+        "'not_reproduced' (it did not — a signal against a false positive, surfaced to the "
+        "report rather than silently dropped), or 'error' (the re-probe itself failed, e.g. "
+        "the target became unreachable). None means no scanner-specific re-verification ran "
+        "for this finding — most findings are a deterministic signature match that doesn't "
+        "need a second opinion; see each scanner's verify() for which findings do.",
+    )
+    verification_note: str | None = Field(
+        default=None,
+        description="Human-readable detail set alongside verification_status.",
+    )
+    verify_context: dict | None = Field(
+        default=None,
+        exclude=True,
+        description="Internal-only: enough state for this finding's scanner to replay the "
+        "exact probe that produced it (never serialized into JSON/SARIF/the report — see "
+        "exclude=True). None for scanners that don't implement verify().",
+    )
 
 
 class PassedControl(BaseModel):

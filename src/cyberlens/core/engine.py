@@ -13,6 +13,7 @@ from cyberlens.core.auth import attempt_login
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.http_client import build_client
 from cyberlens.core.models import Finding, PassedControl, ScanResult
+from cyberlens.core.verification import verify_findings
 from cyberlens.scanners.account_creation import AccountCreationScanner
 from cyberlens.scanners.base import BaseScanner, ScanContext
 from cyberlens.scanners.bfla import BFLAScanner
@@ -144,6 +145,7 @@ async def run_scan(
     on_progress: ProgressCallback | None = None,
     max_concurrency: int | None = None,
     delay: float = 0.0,
+    verify: bool = True,
 ) -> ScanResult:
     """Run the selected scanner modules against `target` and return a ScanResult.
 
@@ -171,6 +173,11 @@ async def run_scan(
     through the shared client (see `core/http_client.py::build_client`) —
     both default to unlimited/off, so a scan behaves exactly as before
     unless the caller opts in.
+
+    `verify`, when true (the default), runs a final re-probe pass (see
+    `core/verification.py`) over every finding whose scanner implements
+    `BaseScanner.verify()` — a handful of extra, already-sent-before requests, not a new
+    attack surface. Set false to skip it (e.g. for speed on a very large scan).
     """
     selected = modules or list(ALL_SCANNERS.keys())
     unknown = set(selected) - set(ALL_SCANNERS.keys())
@@ -219,6 +226,12 @@ async def run_scan(
         result.discovered_endpoints = sorted(ctx.discovered_endpoints)
         result.discovered_pages = sorted(ctx.discovered_pages)
         result.discovered_forms = list(ctx.discovered_forms)
+
+        if verify and result.findings:
+            _notify(on_progress, "start", "verify")
+            await verify_findings(result.findings, ctx, ALL_SCANNERS)
+            _notify(on_progress, "done", "verify")
+
         return result
     finally:
         await client.aclose()

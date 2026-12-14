@@ -78,3 +78,21 @@ class BaseScanner(ABC):
 
     @abstractmethod
     async def run(self, ctx: ScanContext) -> ScannerOutput: ...
+
+    async def verify(self, ctx: ScanContext, finding: Finding) -> None:
+        """Re-probe a finding this scanner itself produced, to confirm it still reproduces
+        on a fresh, independent request before the report is written — the automated
+        counterpart to a human pentester double-checking their own tool's output before
+        writing it up.
+
+        Mutates `finding.verification_status`/`verification_note` in place; must not raise
+        (an unreachable target during verification should set 'error', never abort the scan
+        — see core/verification.py, which already catches anything this overlooks).
+
+        The default implementation does nothing (leaves both None): most findings are a
+        deterministic signature match that doesn't benefit from a second opinion. Override
+        only for findings whose own detection logic is explicitly heuristic (see e.g.
+        sqli.py's boolean-blind check), where reproducing on an independent probe is itself
+        evidence against a false positive from a naturally dynamic page.
+        """
+        return None

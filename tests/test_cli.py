@@ -36,6 +36,7 @@ async def _fake_run_scan(
     on_progress=None,
     max_concurrency=None,
     delay=0.0,
+    verify=True,
 ):
     return _fake_scan_result()
 
@@ -151,6 +152,7 @@ def test_full_runs_every_module_with_active_forms(tmp_path, monkeypatch):
         on_progress=None,
         max_concurrency=None,
         delay=0.0,
+        verify=True,
     ):
         captured["modules"] = modules
         captured["active_forms"] = active_forms
@@ -579,6 +581,7 @@ def test_auth_username_reads_password_from_env_var(tmp_path, monkeypatch):
         on_progress=None,
         max_concurrency=None,
         delay=0.0,
+        verify=True,
     ):
         captured["auth_username"] = auth_username
         captured["auth_password"] = auth_password
@@ -622,6 +625,7 @@ def test_auth_username_prompts_for_password_when_env_var_absent(tmp_path, monkey
         on_progress=None,
         max_concurrency=None,
         delay=0.0,
+        verify=True,
     ):
         captured["auth_password"] = auth_password
         return _fake_scan_result()
