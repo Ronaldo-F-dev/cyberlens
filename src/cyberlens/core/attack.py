@@ -103,6 +103,7 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("command-injection-confirmed-", ("T1190", "T1059")),
     ("command-injection-error-", ("T1190", "T1059")),
     ("xss-reflected-", ("T1059.007",)),
+    ("dom-xss-confirmed-", ("T1059.007",)),
     ("open-redirect-", ("T1204.001",)),
     ("host-header-injection", ("T1190",)),
     ("crlf-injection-", ("T1190",)),
