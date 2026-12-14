@@ -42,6 +42,7 @@ from cyberlens.scanners.param_fuzzing import ParamFuzzingScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
 from cyberlens.scanners.sqli import SQLiScanner
+from cyberlens.scanners.sqli_auth_bypass import SQLiAuthBypassScanner
 from cyberlens.scanners.sri import SRIScanner
 from cyberlens.scanners.ssrf import SSRFScanner
 from cyberlens.scanners.ssti import SSTIScanner
@@ -67,6 +68,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "xss": XSSScanner,
     "dom_xss": DomXSSScanner,
     "sqli": SQLiScanner,
+    "sqli_auth_bypass": SQLiAuthBypassScanner,
     "sri": SRIScanner,
     "csrf": CSRFScanner,
     "email_security": EmailSecurityScanner,
@@ -118,6 +120,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "xss",
         "dom_xss",
         "sqli",
+        "sqli_auth_bypass",
         "sri",
         "csrf",
         "ssti",
