@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+from cyberlens.core.attack import AttackTechnique, techniques_for
 
 _SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
 
@@ -80,6 +82,15 @@ class Finding(BaseModel):
         "exact probe that produced it (never serialized into JSON/SARIF/the report — see "
         "exclude=True). None for scanners that don't implement verify().",
     )
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def attack_techniques(self) -> list[AttackTechnique]:
+        """MITRE ATT&CK Enterprise techniques this finding's weakness is most directly
+        associated with (see core/attack.py for the mapping and its caveats). Computed
+        from `id` rather than stored, so it's also available for findings loaded from
+        a report written before this field existed (e.g. a `--baseline` JSON)."""
+        return techniques_for(self.id)
 
 
 class PassedControl(BaseModel):

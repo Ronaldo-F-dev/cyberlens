@@ -1,0 +1,45 @@
+from cyberlens.core.attack import _BY_ID_PREFIX, _TECHNIQUES, techniques_for
+
+
+def test_sqli_error_based_maps_to_exploit_public_facing_application():
+    techniques = techniques_for("sqli-error-based-abc123")
+
+    assert [t.id for t in techniques] == ["T1190"]
+    assert techniques[0].tactic_id == "TA0001"
+
+
+def test_unmapped_finding_id_returns_empty_list():
+    assert techniques_for("csrf-missing-token-abc123") == []
+    assert techniques_for("totally-unknown-prefix-xyz") == []
+
+
+def test_subdomain_takeover_maps_to_compromise_infrastructure_domains():
+    techniques = techniques_for("subdomain-takeover-example.com-github-pages")
+    assert [t.id for t in techniques] == ["T1584.001"]
+
+
+def test_more_specific_infra_exposed_prefix_wins_over_generic_fallback():
+    assert [t.id for t in techniques_for("infra-exposed-mysql-default-credentials-x")] == ["T1078"]
+    assert [t.id for t in techniques_for("infra-exposed-redis-x")] == ["T1190"]
+    # A fingerprint this scanner emits with no dedicated entry still falls through to
+    # the scanner's own generic "infra-exposed-" mapping, not an empty list.
+    assert [t.id for t in techniques_for("infra-exposed-elasticsearch-x")] == ["T1190"]
+
+
+def test_every_prefix_resolves_to_known_technique_ids():
+    for _prefix, technique_ids in _BY_ID_PREFIX:
+        for technique_id in technique_ids:
+            assert technique_id in _TECHNIQUES, f"{technique_id} has no entry in _TECHNIQUES"
+
+
+def test_no_prefix_is_shadowed_by_an_earlier_shorter_prefix():
+    """Every prefix must win on its own merits — a shorter, earlier-listed prefix
+    that happens to also match must map to the exact same techniques, or the order
+    in _BY_ID_PREFIX is silently hiding the more specific entry."""
+    for i, (prefix, technique_ids) in enumerate(_BY_ID_PREFIX):
+        for earlier_prefix, earlier_technique_ids in _BY_ID_PREFIX[:i]:
+            if prefix.startswith(earlier_prefix):
+                assert technique_ids == earlier_technique_ids, (
+                    f"{prefix!r} is shadowed by earlier entry {earlier_prefix!r} "
+                    f"with different techniques"
+                )
