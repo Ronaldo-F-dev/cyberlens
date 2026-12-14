@@ -151,6 +151,11 @@ cyberlens scan https://example.com --full --confirm-authorized --confirm-active-
 # for (hidden input) if that's not set — never pass it as a CLI argument.
 CYBERLENS_AUTH_PASSWORD=... cyberlens scan https://example.com --auth-username you@example.com
 
+# Or, for a login --auth-username can't script through (SSO, MFA, a CAPTCHA): capture
+# an already-authenticated session by logging in yourself, once, in a real browser —
+# see "Scanning behind SSO/MFA/a CAPTCHA" below
+cyberlens scan https://example.com --session-file session.json
+
 # Throttle every httpx-based scanner's requests — stay under a target's own rate
 # limiting instead of tripping it mid-scan (browser-driven scanners are unaffected)
 cyberlens scan https://example.com --delay 0.2 --max-concurrency 5
@@ -207,6 +212,35 @@ shared by everything that runs afterward:
 
 Login failure (wrong credentials, no login form found, CAPTCHA, ...) is non-fatal — the
 scan continues unauthenticated, same as if `--auth-username` had never been passed.
+
+### Scanning behind SSO/MFA/a CAPTCHA: `--session-file`
+
+`--auth-username` can only get through a plain username/password form — nothing it can
+script its way past a single sign-on redirect, a multi-factor prompt, or a CAPTCHA. For
+those, log in once by hand in a real browser and capture the resulting session instead:
+
+```bash
+# Opens a real browser window; log in normally (however that needs to work — SSO, MFA,
+# whatever), then close the window. The generated Python code it prints is irrelevant
+# here, only --save-storage's file matters.
+playwright codegen --save-storage=session.json https://example.com
+
+cyberlens scan https://example.com --session-file session.json
+```
+
+(equivalently, in your own short Playwright script: `await context.storage_state(path="session.json")`
+after logging in by hand in that context). This is a Playwright `storage_state` JSON
+file — not a format CyberLens invents — so any tool that can produce one works.
+
+Applied before the very first scan stage (unlike `--auth-username`, which only takes
+effect after the initial crawl discovers a login form): the whole scan, including
+`discovery`/`crawler` themselves, already sees the authenticated view, and no re-crawl
+step is needed. Only the cookies and `localStorage` entries for `TARGET`'s own origin
+are applied — a captured session commonly includes entries for a third-party identity
+provider's origin too, which no scanner here ever navigates to directly. Cannot be
+combined with `--auth-username`. A failure to load the file (missing, malformed, no
+usable cookies/localStorage for this target) is non-fatal, same as a failed
+`--auth-username` login — the scan continues unauthenticated.
 
 ### Debugging "why didn't it find any forms/links on this page"
 
