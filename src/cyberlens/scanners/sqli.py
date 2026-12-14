@@ -94,7 +94,8 @@ class SQLiScanner(BaseScanner):
             return await ctx.client.get(inject_param(base_url, param_name, payload))
 
         location = inject_param(base_url, param_name, "<payload>")
-        return await _run_probes(fetch, param_name, location, method="GET")
+        verify_context = {"kind": "get", "base_url": base_url, "param_name": param_name}
+        return await _run_probes(fetch, param_name, location, method="GET", verify_context=verify_context)
 
     async def _test_post_form(self, ctx: ScanContext, form, target_field: str) -> Finding | None:
         base_data = {field.name: _BENIGN_VALUE for field in form.fields}
@@ -104,10 +105,61 @@ class SQLiScanner(BaseScanner):
             data[target_field] = payload
             return await ctx.client.post(form.action, data=data)
 
-        return await _run_probes(fetch, target_field, form.action, method="POST")
+        verify_context = {
+            "kind": "post",
+            "action": form.action,
+            "data": base_data,
+            "target_field": target_field,
+        }
+        return await _run_probes(
+            fetch, target_field, form.action, method="POST", verify_context=verify_context
+        )
+
+    async def verify(self, ctx: ScanContext, finding: Finding) -> None:
+        """Re-runs the boolean-blind true/false/baseline probe on a fresh, independent
+        set of requests. Only the boolean-based finding is re-probed here — the
+        error-based one is already a deterministic signature match on the response to the
+        exact same payload, which the scanner's own docstring already treats as
+        high-confidence; the boolean heuristic is the one explicitly flagged as needing a
+        second opinion (see _boolean_based_finding's "Needs Manual Verification" title)."""
+        info = finding.verify_context
+        if not info or info.get("kind") not in ("get", "post"):
+            return
+
+        async def fetch(payload: str) -> httpx.Response:
+            if info["kind"] == "get":
+                return await ctx.client.get(inject_param(info["base_url"], info["param_name"], payload))
+            data = dict(info["data"])
+            data[info["target_field"]] = payload
+            return await ctx.client.post(info["action"], data=data)
+
+        try:
+            baseline = await fetch(_BENIGN_VALUE)
+            true_response = await fetch(_BOOLEAN_TRUE)
+            false_response = await fetch(_BOOLEAN_FALSE)
+        except httpx.HTTPError as exc:
+            finding.verification_status = "error"
+            finding.verification_note = f"Re-probe request failed: {exc!r}"
+            return
+
+        if _looks_boolean_injectable(baseline, true_response, false_response):
+            finding.verification_status = "reproduced"
+            finding.verification_note = (
+                "The true/false response difference reproduced on an independent re-probe."
+            )
+        else:
+            finding.verification_status = "not_reproduced"
+            finding.verification_note = (
+                "The true/false response difference did NOT reproduce on a second, "
+                "independent probe — likely a false positive from page-to-page variation "
+                "rather than real injection. Still shown below for manual review, not "
+                "dropped automatically."
+            )
 
 
-async def _run_probes(fetch, param_name: str, location: str, method: str) -> Finding | None:
+async def _run_probes(
+    fetch, param_name: str, location: str, method: str, verify_context: dict
+) -> Finding | None:
     try:
         baseline = await fetch(_BENIGN_VALUE)
     except httpx.HTTPError:
@@ -129,7 +181,7 @@ async def _run_probes(fetch, param_name: str, location: str, method: str) -> Fin
         return None
 
     if _looks_boolean_injectable(baseline, true_response, false_response):
-        return _boolean_based_finding(param_name, location, method)
+        return _boolean_based_finding(param_name, location, method, verify_context)
 
     return None
 
@@ -185,10 +237,11 @@ def _error_based_finding(param_name: str, location: str, signature: str, method:
     )
 
 
-def _boolean_based_finding(param_name: str, location: str, method: str) -> Finding:
+def _boolean_based_finding(param_name: str, location: str, method: str, verify_context: dict) -> Finding:
     score = 7.5
     return Finding(
         id=f"sqli-boolean-blind-{hashlib.sha1(f'{method}:{location}:{param_name}'.encode()).hexdigest()[:10]}",
+        verify_context=verify_context,
         title=f"Possible Blind SQL Injection in '{param_name}' (Needs Manual Verification)",
         severity=severity_from_score(score),
         cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
