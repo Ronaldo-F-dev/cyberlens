@@ -117,6 +117,7 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     # Credentials / auth
     ("jwt-alg-none-accepted", ("T1606",)),
     ("jwt-weak-secret", ("T1606",)),
+    ("jwt-privilege-escalation-proven-", ("T1606", "T1078")),
     ("jwt-auth-no-rate-limiting", ("T1110",)),
     ("infra-exposed-mysql-default-credentials", ("T1078",)),
     ("infra-exposed-postgresql-default-credentials", ("T1078",)),

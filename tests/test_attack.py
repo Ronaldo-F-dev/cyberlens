@@ -17,6 +17,11 @@ def test_dom_xss_maps_to_same_technique_as_reflected_xss():
     assert [t.id for t in techniques_for("dom-xss-confirmed-abc123")] == ["T1059.007"]
 
 
+def test_jwt_privilege_escalation_maps_to_forgery_and_default_creds():
+    techniques = techniques_for("jwt-privilege-escalation-proven-console")
+    assert [t.id for t in techniques] == ["T1606", "T1078"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []
