@@ -26,6 +26,7 @@ from cyberlens.scanners.crawler import CrawlerScanner
 from cyberlens.scanners.crlf_injection import CRLFInjectionScanner
 from cyberlens.scanners.csrf import CSRFScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
+from cyberlens.scanners.dom_xss import DomXSSScanner
 from cyberlens.scanners.dns_hardening import DNSHardeningScanner
 from cyberlens.scanners.email_security import EmailSecurityScanner
 from cyberlens.scanners.headers import HeadersScanner
@@ -64,6 +65,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "storage": StorageScanner,
     "clickjacking": ClickjackingScanner,
     "xss": XSSScanner,
+    "dom_xss": DomXSSScanner,
     "sqli": SQLiScanner,
     "sri": SRIScanner,
     "csrf": CSRFScanner,
@@ -114,6 +116,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "secrets",
         "websocket",
         "xss",
+        "dom_xss",
         "sqli",
         "sri",
         "csrf",
