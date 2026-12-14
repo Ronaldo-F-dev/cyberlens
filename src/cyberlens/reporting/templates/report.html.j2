@@ -151,6 +151,16 @@
             {% if finding.affected_endpoint %}<span class="meta-label">{{ t.endpoint }}:</span> {{ finding.affected_endpoint }}{% endif %}
         </div>
 
+        {% if finding.verification_status %}
+        <div class="meta-line">
+            <span class="meta-label">{{ t.verification }}:</span>
+            {% if finding.verification_status == "reproduced" %}{{ t.verification_reproduced }}
+            {% elif finding.verification_status == "not_reproduced" %}{{ t.verification_not_reproduced }}
+            {% else %}{{ t.verification_error }}
+            {% endif %}
+        </div>
+        {% endif %}
+
         <h4>{{ t.description }}</h4>
         <p>{{ finding.description }}</p>
 
