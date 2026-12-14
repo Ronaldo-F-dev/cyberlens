@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import ssl
+from pathlib import Path
 from typing import Callable
 
 import httpx
@@ -13,6 +14,7 @@ from cyberlens.core.auth import attempt_login
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.http_client import build_client
 from cyberlens.core.models import Finding, PassedControl, ScanResult
+from cyberlens.core.session_import import load_session
 from cyberlens.core.verification import verify_findings
 from cyberlens.scanners.account_creation import AccountCreationScanner
 from cyberlens.scanners.base import BaseScanner, ScanContext
@@ -142,6 +144,7 @@ async def run_scan(
     active_forms: bool = False,
     auth_username: str | None = None,
     auth_password: str | None = None,
+    session_file: Path | None = None,
     on_progress: ProgressCallback | None = None,
     max_concurrency: int | None = None,
     delay: float = 0.0,
@@ -161,6 +164,16 @@ async def run_scan(
     sees the target as that logged-in user instead of an anonymous visitor.
     Requires `crawler` to be among `modules` (or all modules, the default),
     since the login form itself is only found via `ctx.discovered_forms`.
+
+    `session_file`, as an alternative to `auth_username`/`auth_password`, imports an
+    already-authenticated session from a Playwright `storage_state` JSON file (see
+    `core/session_import.py`) — for logins a scripted form-fill can't get through
+    (SSO, MFA, a CAPTCHA). Applied before the first scan stage even starts (unlike the
+    username/password path, no re-crawl is needed: every stage, including discovery/
+    crawler itself, already sees the authenticated view). A failure to load it (bad
+    path, malformed file, nothing usable for this target) is recorded in
+    `result.errors`, same as a failed username/password login — the scan continues as
+    an anonymous visitor rather than aborting.
 
     `on_progress`, if given, is called as `on_progress(event, name)` — event
     is "start"/"done"/"error", name is a scanner's registered name (or
@@ -197,6 +210,18 @@ async def run_scan(
             client = replacement_client
             ctx.client = client
 
+        if session_file is not None:
+            _notify(on_progress, "start", "session_import")
+            success, detail = load_session(ctx, session_file, target)
+            if success:
+                ctx.tech_fingerprint["authenticated"] = "true"
+                result.passed_controls.append(
+                    PassedControl(label="Authenticated session established", detail=detail, scanner="auth")
+                )
+            else:
+                result.errors.append(f"session_import: {detail}")
+            _notify(on_progress, "done", "session_import")
+
         for stage in _STAGES:
             stage_modules = [name for name in stage if name in selected]
             if not stage_modules:
@@ -216,7 +241,7 @@ async def run_scan(
                 result.findings.extend(output.findings)
                 result.passed_controls.extend(output.passed_controls)
 
-            if "crawler" in stage_modules and auth_username and auth_password:
+            if "crawler" in stage_modules and auth_username and auth_password and not ctx.authenticated:
                 _notify(on_progress, "start", "auth")
                 await _authenticate(ctx, result, auth_username, auth_password)
                 _notify(on_progress, "done", "auth")

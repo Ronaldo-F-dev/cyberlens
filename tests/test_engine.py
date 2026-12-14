@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 import respx
@@ -129,6 +131,88 @@ async def test_run_scan_skips_auth_when_no_credentials():
     result = await run_scan("https://target.test/", modules=["headers"], timeout=5)
 
     assert "authenticated" not in result.tech_fingerprint
+
+
+@respx.mock
+async def test_run_scan_imports_session_file(tmp_path):
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+    session_path = tmp_path / "session.json"
+    session_path.write_text(
+        json.dumps(
+            {
+                "cookies": [
+                    {"name": "sessionid", "value": "abc", "domain": "target.test", "path": "/"}
+                ],
+                "origins": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = await run_scan(
+        "https://target.test/", modules=["headers"], timeout=5, session_file=session_path
+    )
+
+    assert result.tech_fingerprint.get("authenticated") == "true"
+    assert any(c.label == "Authenticated session established" for c in result.passed_controls)
+    assert not result.errors
+
+
+@respx.mock
+async def test_run_scan_records_session_import_failure_as_non_fatal_error(tmp_path):
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    result = await run_scan(
+        "https://target.test/",
+        modules=["headers"],
+        timeout=5,
+        session_file=tmp_path / "does-not-exist.json",
+    )
+
+    assert "authenticated" not in result.tech_fingerprint
+    assert any("session_import:" in e for e in result.errors)
+
+
+@respx.mock
+async def test_run_scan_skips_form_login_when_session_already_imported(monkeypatch, tmp_path):
+    """A successfully imported session must not also trigger the scripted
+    username/password login attempt — attempt_login is never even called."""
+    monkeypatch.setattr("cyberlens.scanners.crawler.async_playwright", _fake_async_playwright)
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, text="<html></html>", headers={"content-type": "text/html"})
+    )
+    session_path = tmp_path / "session.json"
+    session_path.write_text(
+        json.dumps(
+            {
+                "cookies": [
+                    {"name": "sessionid", "value": "abc", "domain": "target.test", "path": "/"}
+                ],
+                "origins": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    login_calls = []
+
+    async def fake_attempt_login(ctx, username, password):
+        login_calls.append((username, password))
+        return True, "should not have been called"
+
+    monkeypatch.setattr(engine_module, "attempt_login", fake_attempt_login)
+
+    result = await run_scan(
+        "https://target.test/",
+        modules=["crawler"],
+        timeout=5,
+        auth_username="tester@example.com",
+        auth_password="s3cret",
+        session_file=session_path,
+    )
+
+    assert login_calls == []
+    assert result.tech_fingerprint.get("authenticated") == "true"
 
 
 async def test_authenticate_keeps_forms_the_authenticated_pass_did_not_find(monkeypatch):
