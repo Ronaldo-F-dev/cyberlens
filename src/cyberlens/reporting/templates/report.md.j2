@@ -117,6 +117,10 @@
 - **{{ t.verification }}:** {% if finding.verification_status == "reproduced" %}{{ t.verification_reproduced }}{% elif finding.verification_status == "not_reproduced" %}{{ t.verification_not_reproduced }}{% else %}{{ t.verification_error }}{% endif %}
 
 {% endif %}
+{% if finding.attack_techniques %}
+- **{{ t.mitre_attack }}:** {% for technique in finding.attack_techniques %}{{ technique.id }} - {{ technique.name }} ({{ technique.tactic_name }}){% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
 **{{ t.description }}**
 
 {{ finding.description|mdsafe }}

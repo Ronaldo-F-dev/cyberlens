@@ -161,6 +161,13 @@
         </div>
         {% endif %}
 
+        {% if finding.attack_techniques %}
+        <div class="meta-line">
+            <span class="meta-label">{{ t.mitre_attack }}:</span>
+            {% for technique in finding.attack_techniques %}{{ technique.id }} &ndash; {{ technique.name }} ({{ technique.tactic_name }}){% if not loop.last %}, {% endif %}{% endfor %}
+        </div>
+        {% endif %}
+
         <h4>{{ t.description }}</h4>
         <p>{{ finding.description }}</p>
 
