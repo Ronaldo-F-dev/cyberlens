@@ -42,3 +42,20 @@ def mask(value: str) -> str:
     if len(value) <= 8:
         return "*" * len(value)
     return f"{value[:6]}{'*' * (len(value) - 10)}{value[-4:]}"
+
+
+_MIN_BEARER_TOKEN_LENGTH = 20
+
+
+def find_bearer_token(storage: dict[str, str]) -> str | None:
+    """Picks the localStorage value most likely to be a bearer token: long enough to
+    plausibly be one, under a key name that looks auth-related (see
+    SENSITIVE_STORAGE_KEY_MARKERS). Used by both core/auth.py (after a scripted login)
+    and core/session_import.py (after importing an already-authenticated session) to
+    decide what to set as `ctx.client.headers["Authorization"]`."""
+    for key, value in storage.items():
+        if len(value) < _MIN_BEARER_TOKEN_LENGTH:
+            continue
+        if any(marker in key.lower() for marker in SENSITIVE_STORAGE_KEY_MARKERS):
+            return value
+    return None

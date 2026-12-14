@@ -35,13 +35,12 @@ from __future__ import annotations
 from playwright.async_api import async_playwright
 
 from cyberlens.core.form_interaction import field_selector, find_submit_control, looks_successful
-from cyberlens.core.patterns import SENSITIVE_STORAGE_KEY_MARKERS
+from cyberlens.core.patterns import find_bearer_token
 from cyberlens.scanners.base import ScanContext
 
 _NAV_TIMEOUT_MS = 25_000
 _ACTION_TIMEOUT_MS = 3_000
 _SUBMIT_SETTLE_TIMEOUT_MS = 5_000
-_MIN_TOKEN_LENGTH = 20
 
 _LOGIN_URL_MARKERS = (
     "login", "signin", "sign-in", "sign_in", "connexion", "se-connecter", "se_connecter",
@@ -186,7 +185,7 @@ async def _perform_login(ctx: ScanContext, browser, candidate, username: str, pa
         storage = await _capture_local_storage(page)
         ctx.auth_local_storage = storage
 
-        token = _find_bearer_token(storage)
+        token = find_bearer_token(storage)
         if token:
             ctx.client.headers["Authorization"] = f"Bearer {token}"
 
@@ -204,12 +203,3 @@ async def _capture_local_storage(page) -> dict[str, str]:
     except Exception:
         return {}
     return {k: v for k, v in storage.items() if isinstance(v, str)}
-
-
-def _find_bearer_token(storage: dict[str, str]) -> str | None:
-    for key, value in storage.items():
-        if len(value) < _MIN_TOKEN_LENGTH:
-            continue
-        if any(marker in key.lower() for marker in SENSITIVE_STORAGE_KEY_MARKERS):
-            return value
-    return None

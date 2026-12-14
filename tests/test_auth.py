@@ -1,4 +1,4 @@
-from cyberlens.core.auth import _find_bearer_token, looks_like_login_form
+from cyberlens.core.auth import looks_like_login_form
 from cyberlens.core.models import DiscoveredForm, FormField
 
 
@@ -35,18 +35,3 @@ def test_form_without_password_not_treated_as_login():
         fields=[FormField(name="email", type="email"), FormField(name="message", type="text")],
     )
     assert looks_like_login_form(form) is False
-
-
-def test_find_bearer_token_matches_sensitive_key_name():
-    storage = {"theme": "dark", "access_token": "a" * 40}
-    assert _find_bearer_token(storage) == "a" * 40
-
-
-def test_find_bearer_token_ignores_short_values():
-    storage = {"auth_flag": "yes"}
-    assert _find_bearer_token(storage) is None
-
-
-def test_find_bearer_token_none_when_no_sensitive_keys():
-    storage = {"theme": "dark", "locale": "en"}
-    assert _find_bearer_token(storage) is None

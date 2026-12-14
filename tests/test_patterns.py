@@ -4,7 +4,7 @@ instead of only via whichever scanner happens to exercise the pattern."""
 
 import pytest
 
-from cyberlens.core.patterns import SECRET_PATTERNS, mask
+from cyberlens.core.patterns import SECRET_PATTERNS, find_bearer_token, mask
 
 _SAMPLES = {
     "Stripe secret key": "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
@@ -40,3 +40,18 @@ def test_mask_long_value_keeps_prefix_and_suffix():
     assert masked.startswith("sk_tes")
     assert masked.endswith("7dc")
     assert "*" in masked
+
+
+def test_find_bearer_token_matches_sensitive_key_name():
+    storage = {"theme": "dark", "access_token": "a" * 40}
+    assert find_bearer_token(storage) == "a" * 40
+
+
+def test_find_bearer_token_ignores_short_values():
+    storage = {"auth_flag": "yes"}
+    assert find_bearer_token(storage) is None
+
+
+def test_find_bearer_token_none_when_no_sensitive_keys():
+    storage = {"theme": "dark", "locale": "en"}
+    assert find_bearer_token(storage) is None
