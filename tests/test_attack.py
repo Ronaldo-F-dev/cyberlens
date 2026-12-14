@@ -22,6 +22,11 @@ def test_jwt_privilege_escalation_maps_to_forgery_and_default_creds():
     assert [t.id for t in techniques] == ["T1606", "T1078"]
 
 
+def test_sqli_auth_bypass_maps_to_exploit_and_valid_accounts():
+    techniques = techniques_for("sqli-auth-bypass-confirmed-abc123")
+    assert [t.id for t in techniques] == ["T1190", "T1078"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []

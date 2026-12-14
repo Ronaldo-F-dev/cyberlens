@@ -94,6 +94,7 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("sqli-error-based-", ("T1190",)),
     ("sqli-union-based-", ("T1190", "T1213")),  # confirmed data exfiltration, not just a crash
     ("sqli-boolean-blind-", ("T1190",)),
+    ("sqli-auth-bypass-confirmed-", ("T1190", "T1078")),
     ("nosql-error-based-", ("T1190",)),
     ("nosql-boolean-blind-", ("T1190",)),
     ("ldap-injection-", ("T1190",)),
