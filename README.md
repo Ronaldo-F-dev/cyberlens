@@ -374,6 +374,24 @@ kind of correlation a human reviewing the raw finding list would make instantly,
 automated so a long report doesn't bury it. CyberLens stays a deterministic tool, not
 an agent that decides what to do with a finding once it exists.
 
+### Standalone PoC export
+
+A handful of Confirmed findings whose whole proof is a read-only HTTP exchange (JWT
+privilege escalation, BFLA's anonymous-access case, GraphQL field-level authz bypass,
+API version-downgrade BOLA) get a `poc_script` attached: a single-file, dependency-free
+Python script (standard library only — `urllib`) that replays the exact request(s)
+that produced the finding, so anyone can re-verify it without installing CyberLens.
+It shows up under each covered finding in the PDF/HTML/Markdown report and as
+`poc_script` in the JSON output. Every value taken from the scan (URLs, headers, a
+GraphQL query) is embedded via Python's `repr()`, never raw interpolation, since it
+originates from the target and is therefore untrusted.
+
+This is intentionally narrow — see `core/poc_export.py`'s module docstring. Findings
+that need a real login, a multipart upload, or a browser session to reproduce
+(`sqli_auth_bypass`, `mass_assignment`, `file_upload`, `idor`) aren't covered: a
+stdlib-only script can't drive a browser or hold a live session the way those checks
+do, so their human-readable `evidence` field remains the reproduction path for those.
+
 ## What it checks
 
 ### Live-target modules (`cyberlens scan`)
