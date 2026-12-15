@@ -196,6 +196,27 @@
 
 <section>
     <h2>{{ t.section_6_title }}</h2>
+    <p>{{ t.attack_paths_intro }}</p>
+    {% if not result.attack_paths %}
+    <p>{{ t.no_attack_paths }}</p>
+    {% else %}
+    {% for path in result.attack_paths %}
+    <div class="finding-card">
+        <div class="finding-header">
+            <span class="finding-title">{{ path.title }}</span>
+            <span class="severity-badge" style="background:{{ path.severity.color }}">{{ t.severity_labels[path.severity.value] }}</span>
+        </div>
+        <p>{{ path.description }}</p>
+        <div class="meta-line">
+            <span class="meta-label">{{ t.attack_path_findings }}:</span> {{ path.finding_ids|join(", ") }}
+        </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+</section>
+
+<section>
+    <h2>{{ t.section_7_title }}</h2>
     {% if not result.passed_controls %}
     <p>{{ t.no_passed_controls }}</p>
     {% else %}
@@ -212,7 +233,7 @@
 </section>
 
 <section>
-    <h2>{{ t.section_7_title }}</h2>
+    <h2>{{ t.section_8_title }}</h2>
     {% if not result.actionable_findings_sorted %}
     <p>{{ t.no_remediation_needed }}</p>
     {% else %}
@@ -232,7 +253,7 @@
 </section>
 
 <section>
-    <h2>{{ t.section_8_title }}</h2>
+    <h2>{{ t.section_9_title }}</h2>
     <p>{{ t.conclusion_text }}</p>
 </section>
 

@@ -27,9 +27,10 @@ _STRINGS: dict[str, dict] = {
         "section_3_title": "3. Technical Information",
         "section_4_title": "4. Discovered Endpoints",
         "section_5_title": "5. Findings",
-        "section_6_title": "6. Passed Controls",
-        "section_7_title": "7. Prioritized Recommendations",
-        "section_8_title": "8. Conclusion",
+        "section_6_title": "6. Attack Paths",
+        "section_7_title": "7. Passed Controls",
+        "section_8_title": "8. Prioritized Recommendations",
+        "section_9_title": "9. Conclusion",
         "exec_summary_static": (
             "A security audit of <strong>{target}</strong> was performed on {date} using "
             "CyberLens. The scan identified {critical} critical, {high} high, {medium} medium "
@@ -87,6 +88,10 @@ _STRINGS: dict[str, dict] = {
         "verification_error": "Re-probe failed",
         "mitre_attack": "MITRE ATT&CK",
         "no_passed_controls": "No passed controls were recorded.",
+        "attack_paths_intro": "Combinations of findings above that, together, lead to a worse "
+        "outcome than any single one implies alone.",
+        "no_attack_paths": "No cross-finding attack paths were identified.",
+        "attack_path_findings": "Contributing findings",
         "no_remediation_needed": "No remediation actions required.",
         "priority": "Priority",
         "action": "Action",
@@ -123,9 +128,10 @@ _STRINGS: dict[str, dict] = {
         "section_3_title": "3. Informations Techniques",
         "section_4_title": "4. Endpoints Découverts",
         "section_5_title": "5. Constatations",
-        "section_6_title": "6. Points Positifs",
-        "section_7_title": "7. Recommandations Prioritaires",
-        "section_8_title": "8. Conclusion",
+        "section_6_title": "6. Chaînes d'Attaque",
+        "section_7_title": "7. Points Positifs",
+        "section_8_title": "8. Recommandations Prioritaires",
+        "section_9_title": "9. Conclusion",
         "exec_summary_static": (
             "Un audit de sécurité de <strong>{target}</strong> a été réalisé le {date} avec "
             "CyberLens. Le scan a identifié {critical} vulnérabilité(s) critique(s), {high} "
@@ -187,6 +193,10 @@ _STRINGS: dict[str, dict] = {
         "verification_error": "La nouvelle vérification a échoué",
         "mitre_attack": "MITRE ATT&CK",
         "no_passed_controls": "Aucun contrôle validé n'a été enregistré.",
+        "attack_paths_intro": "Combinaisons des constatations ci-dessus qui, ensemble, "
+        "mènent à un résultat pire que ce que chacune implique isolément.",
+        "no_attack_paths": "Aucune chaîne d'attaque entre constatations n'a été identifiée.",
+        "attack_path_findings": "Constatations impliquées",
         "no_remediation_needed": "Aucune action de remédiation requise.",
         "priority": "Priorité",
         "action": "Action",

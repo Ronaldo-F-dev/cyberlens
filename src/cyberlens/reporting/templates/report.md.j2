@@ -156,6 +156,23 @@
 
 ## {{ t.section_6_title }}
 
+{{ t.attack_paths_intro }}
+
+{% if not result.attack_paths %}
+{{ t.no_attack_paths }}
+{% else %}
+{% for path in result.attack_paths %}
+### {{ path.title|mdsafe }} — {{ t.severity_labels[path.severity.value] }}
+
+{{ path.description|mdsafe }}
+
+**{{ t.attack_path_findings }}:** {{ path.finding_ids|join(", ") }}
+
+{% endfor %}
+{% endif %}
+
+## {{ t.section_7_title }}
+
 {% if not result.passed_controls %}
 {{ t.no_passed_controls }}
 {% else %}
@@ -166,7 +183,7 @@
 {% endfor %}
 {% endif %}
 
-## {{ t.section_7_title }}
+## {{ t.section_8_title }}
 
 {% if not result.actionable_findings_sorted %}
 {{ t.no_remediation_needed }}
@@ -178,7 +195,7 @@
 {% endfor %}
 {% endif %}
 
-## {{ t.section_8_title }}
+## {{ t.section_9_title }}
 
 {{ t.conclusion_text }}
 
