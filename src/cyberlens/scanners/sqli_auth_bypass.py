@@ -195,11 +195,58 @@ class SQLiAuthBypassScanner(BaseScanner):
         finally:
             await context.close()
 
+    async def verify(self, ctx: ScanContext, finding: Finding) -> None:
+        """Re-does the same login attempt with a fresh browser, independent of the one
+        used during the initial scan — a real login succeeding is itself the proof, so
+        reproducing it on a second, independent attempt is strong evidence against a
+        one-off fluke (a page that happened to look logged-in for unrelated reasons)."""
+        info = finding.verify_context
+        if not info or "page_url" not in info:
+            return
+
+        candidate = next(
+            (f for f in ctx.discovered_forms if f.page_url == info["page_url"]), None
+        )
+        if candidate is None:
+            finding.verification_status = "error"
+            finding.verification_note = "The login form is no longer among the discovered forms."
+            return
+
+        try:
+            async with async_playwright() as pw:
+                try:
+                    browser = await pw.chromium.launch(headless=True)
+                except Exception as exc:
+                    finding.verification_status = "error"
+                    finding.verification_note = f"No Playwright browser could be launched: {exc}"
+                    return
+                try:
+                    succeeded = await self._attempt(browser, candidate, info["payload"], info["payload"])
+                finally:
+                    await browser.close()
+        except Exception as exc:
+            finding.verification_status = "error"
+            finding.verification_note = f"Re-probe raised an unexpected error: {exc!r}"
+            return
+
+        if succeeded:
+            finding.verification_status = "reproduced"
+            finding.verification_note = "The same payload logged in again on an independent re-probe."
+        else:
+            finding.verification_status = "not_reproduced"
+            finding.verification_note = (
+                "The same payload did NOT log in on a second, independent attempt — the "
+                "application's state may have changed (e.g. a lockout), or this was a "
+                "transient result. Still shown below for manual review, not dropped "
+                "automatically."
+            )
+
     def _finding(self, candidate, payload: str) -> Finding:
         score = 9.8
         digest = hashlib.sha1(candidate.page_url.encode()).hexdigest()[:10]
         return Finding(
             id=f"sqli-auth-bypass-confirmed-{digest}",
+            verify_context={"page_url": candidate.page_url, "payload": payload},
             title="SQL Injection Authentication Bypass (Confirmed)",
             severity=severity_from_score(score),
             cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
