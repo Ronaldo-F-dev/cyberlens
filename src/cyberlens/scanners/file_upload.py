@@ -262,6 +262,7 @@ class FileUploadScanner(BaseScanner):
             "outside the webroot, or serve them from a location/config that never executes "
             "scripts, with a randomized filename unrelated to the one supplied.",
             affected_endpoint=url,
+            poc_context={"url": url},
         )
 
     def _unrestricted_finding(self, candidate, url: str) -> Finding:

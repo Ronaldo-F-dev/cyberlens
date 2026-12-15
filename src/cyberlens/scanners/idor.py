@@ -201,6 +201,12 @@ class IdorScanner(BaseScanner):
                     "user actually owns or is authorized to access the specific resource ID "
                     "requested — never rely on an ID being hard to guess as an access control.",
                     affected_endpoint=url,
+                    # No poc_context here, deliberately: reproducing this one needs the real
+                    # authenticated session's own cookies/token, which would mean embedding a
+                    # live credential into a shareable report (see core/poc_export.py) — a
+                    # separate risk from "needs a browser", not one worth taking for a PoC
+                    # script. The missing-auth finding below needs no session at all, so it's
+                    # exempt from this concern and does get a poc_context.
                 ),
                 None,
             )
@@ -243,6 +249,7 @@ class IdorScanner(BaseScanner):
                 remediation="Require and verify a valid authenticated session on this endpoint "
                 "before returning any data.",
                 affected_endpoint=url,
+                poc_context={"url": url},
             )
         return None
 
