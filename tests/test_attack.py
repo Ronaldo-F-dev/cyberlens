@@ -47,6 +47,11 @@ def test_file_upload_unrestricted_maps_to_exploit_only():
     assert [t.id for t in techniques] == ["T1190"]
 
 
+def test_graphql_field_authz_bypass_maps_to_exploit_and_data_collection():
+    techniques = techniques_for("graphql-field-authz-bypass-users")
+    assert [t.id for t in techniques] == ["T1190", "T1213"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []

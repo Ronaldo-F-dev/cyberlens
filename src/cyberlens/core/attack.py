@@ -115,6 +115,7 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("idor-sequential-id-", ("T1190", "T1213")),
     ("broken-access-control-missing-auth-", ("T1190", "T1213")),
     ("bfla-", ("T1190",)),
+    ("graphql-field-authz-bypass-", ("T1190", "T1213")),
     # Credentials / auth
     ("jwt-alg-none-accepted", ("T1606",)),
     ("jwt-weak-secret", ("T1606",)),
