@@ -52,6 +52,11 @@ def test_graphql_field_authz_bypass_maps_to_exploit_and_data_collection():
     assert [t.id for t in techniques] == ["T1190", "T1213"]
 
 
+def test_deserialization_signature_maps_to_exploit_only():
+    techniques = techniques_for("deserialization-signature-detected")
+    assert [t.id for t in techniques] == ["T1190"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []
