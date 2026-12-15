@@ -63,6 +63,60 @@ async def test_alg_none_jwt_escalation_proven_when_admin_endpoint_accepts_forged
 
 
 @respx.mock
+async def test_escalation_finding_verify_reproduces(http_client):
+    forged = jwt.encode({"sub": "user"}, key="", algorithm="none")
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={forged}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+
+    def admin_side_effect(request):
+        if "session" in request.headers.get("cookie", ""):
+            return Response(200, text="<html><body>Admin dashboard</body></html>")
+        return Response(403, text="<html><body>Forbidden</body></html>")
+
+    respx.get("https://target.test/console").mock(side_effect=admin_side_effect)
+    respx.get(url__regex=r"https://target\.test/(?!console$).+").mock(return_value=Response(404))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    finding = next(f for f in output.findings if f.id.startswith("jwt-privilege-escalation-proven-"))
+    await JWTAuthScanner().verify(ctx, finding)
+
+    assert finding.verification_status == "reproduced"
+
+
+@respx.mock
+async def test_escalation_finding_verify_not_reproduced_when_access_control_fixed(http_client):
+    forged = jwt.encode({"sub": "user"}, key="", algorithm="none")
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={forged}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+
+    call_count = {"n": 0}
+
+    def admin_side_effect(request):
+        call_count["n"] += 1
+        # Granted during the initial scan (calls 1-2), fixed by the time verify() re-probes.
+        if call_count["n"] <= 2 and "session" in request.headers.get("cookie", ""):
+            return Response(200, text="<html><body>Admin dashboard</body></html>")
+        return Response(403, text="<html><body>Forbidden</body></html>")
+
+    respx.get("https://target.test/console").mock(side_effect=admin_side_effect)
+    respx.get(url__regex=r"https://target\.test/(?!console$).+").mock(return_value=Response(404))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    finding = next(f for f in output.findings if f.id.startswith("jwt-privilege-escalation-proven-"))
+    await JWTAuthScanner().verify(ctx, finding)
+
+    assert finding.verification_status == "not_reproduced"
+
+
+@respx.mock
 async def test_weak_secret_jwt_escalation_not_claimed_when_no_admin_endpoint_is_gained(http_client):
     weak_token = jwt.encode({"sub": "user"}, key="secret", algorithm="HS256")
     respx.get("https://target.test/").mock(

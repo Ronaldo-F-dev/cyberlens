@@ -195,7 +195,7 @@ class JWTAuthScanner(BaseScanner):
 
                 if forged_response is not None and looks_like_real_access(forged_response):
                     output.findings.append(
-                        self._escalation_finding(url, forged_token, forge_alg)
+                        self._escalation_finding(url, forged_token, forge_alg, forged_headers)
                     )
                     return  # one concrete, reproducible proof is enough
 
@@ -205,10 +205,45 @@ class JWTAuthScanner(BaseScanner):
         except httpx.HTTPError:
             return None
 
-    def _escalation_finding(self, url: str, forged_token: str, forge_alg: str) -> Finding:
+    async def verify(self, ctx: ScanContext, finding: Finding) -> None:
+        """Re-does the same anonymous-vs-forged-token comparison on a fresh request:
+        the forged token is already computed and stored (forging is deterministic, not
+        something that could have been a one-off fluke), so this re-checks that the
+        *endpoint's own behavior* (deny anonymous, grant the forged token) still holds."""
+        info = finding.verify_context
+        if not info or "url" not in info:
+            return
+
+        async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS, follow_redirects=True) as client:
+            try:
+                anon_response = await client.get(info["url"])
+                forged_response = await client.get(info["url"], headers=info["forged_headers"])
+            except httpx.HTTPError as exc:
+                finding.verification_status = "error"
+                finding.verification_note = f"Re-probe request failed: {exc!r}"
+                return
+
+        if not looks_like_real_access(anon_response) and looks_like_real_access(forged_response):
+            finding.verification_status = "reproduced"
+            finding.verification_note = (
+                "The anonymous-denied/forged-granted pattern reproduced on an independent re-probe."
+            )
+        else:
+            finding.verification_status = "not_reproduced"
+            finding.verification_note = (
+                "The anonymous-denied/forged-granted pattern did NOT reproduce on a second, "
+                "independent probe — the endpoint's access control may have changed, or this "
+                "was a transient result. Still shown below for manual review, not dropped "
+                "automatically."
+            )
+
+    def _escalation_finding(
+        self, url: str, forged_token: str, forge_alg: str, forged_headers: dict
+    ) -> Finding:
         score = 9.8
         return Finding(
             id=f"jwt-privilege-escalation-proven-{urlparse(url).path.strip('/').replace('/', '-') or 'root'}",
+            verify_context={"url": url, "forged_headers": forged_headers},
             title="JWT Forgery Grants Real Admin Access (Confirmed)",
             severity=severity_from_score(score),
             cvss_vector="AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
