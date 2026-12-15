@@ -126,6 +126,38 @@ class BFLAScanner(BaseScanner):
             label=f"No BFLA confirmed on {urlparse(url).path}", detail=detail, scanner=self.name
         )
 
+    async def verify(self, ctx: ScanContext, finding: Finding) -> None:
+        """Re-probes an anonymous-access ('confirmed') finding on a fresh request with a
+        fresh baseline. The authenticated ('heuristic') variant is deliberately left
+        unverified — see the module docstring: whether that account is legitimately an
+        administrator is a judgment call no re-probe can resolve."""
+        info = finding.verify_context
+        if not info or "url" not in info:
+            return
+
+        async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS, follow_redirects=True) as anon_client:
+            try:
+                baseline = await self._fetch_baseline(anon_client, ctx.target)
+                anon_response = await anon_client.get(info["url"])
+            except httpx.HTTPError as exc:
+                finding.verification_status = "error"
+                finding.verification_note = f"Re-probe request failed: {exc!r}"
+                return
+
+        if _looks_functional(anon_response, baseline):
+            finding.verification_status = "reproduced"
+            finding.verification_note = (
+                "The anonymous request still returns functional content on an independent re-probe."
+            )
+        else:
+            finding.verification_status = "not_reproduced"
+            finding.verification_note = (
+                "The anonymous request no longer returns functional content on a second, "
+                "independent probe — access control may have changed, or this was a "
+                "transient result. Still shown below for manual review, not dropped "
+                "automatically."
+            )
+
     def _finding(
         self, url: str, who: str, heuristic: bool, response: httpx.Response
     ) -> Finding:
@@ -145,6 +177,7 @@ class BFLAScanner(BaseScanner):
             evidence += f" Retrieved content: \"{snippet}\" — proof of what was actually accessed, not just that something was."
         return Finding(
             id=f"bfla-{'heuristic' if heuristic else 'confirmed'}-{digest}",
+            verify_context=None if heuristic else {"url": url},
             title=title,
             severity=severity_from_score(score),
             cvss_vector=vector,
