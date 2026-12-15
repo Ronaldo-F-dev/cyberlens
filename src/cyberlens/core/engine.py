@@ -18,6 +18,7 @@ from cyberlens.core.models import Finding, PassedControl, ScanResult
 from cyberlens.core.session_import import load_session
 from cyberlens.core.verification import verify_findings
 from cyberlens.scanners.account_creation import AccountCreationScanner
+from cyberlens.scanners.api_version_bola import ApiVersionBolaScanner
 from cyberlens.scanners.base import BaseScanner, ScanContext
 from cyberlens.scanners.bfla import BFLAScanner
 from cyberlens.scanners.cache_poisoning import CachePoisoningScanner
@@ -91,6 +92,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "mass_assignment": MassAssignmentScanner,
     "file_upload": FileUploadScanner,
     "idor": IdorScanner,
+    "api_version_bola": ApiVersionBolaScanner,
     "bfla": BFLAScanner,
     "graphql_authz": GraphQLAuthzScanner,
     "ssrf": SSRFScanner,
@@ -144,6 +146,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "file_upload",
         "idor",
         "bfla",
+        "api_version_bola",
         "graphql_authz",
         "ssrf",
         "lfi",
