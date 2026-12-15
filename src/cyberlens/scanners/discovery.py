@@ -51,7 +51,9 @@ _SENSITIVE_PATHS: list[tuple[str, float, str, str, tuple[str, ...] | None]] = [
 ]
 
 _OPENAPI_PATHS = ("/openapi.json", "/swagger.json", "/swagger/v1/swagger.json", "/api-docs")
-_GRAPHQL_PATHS = ("/graphql", "/api/graphql", "/graphql/console")
+# Public: also used by scanners/graphql_authz.py, which probes the same endpoints
+# for field-level authorization bypass once introspection reveals the schema.
+GRAPHQL_PATHS = ("/graphql", "/api/graphql", "/graphql/console")
 _INTROSPECTION_QUERY = {"query": "query { __schema { types { name } } }"}
 _LENGTH_TOLERANCE_BYTES = 32
 
@@ -146,7 +148,7 @@ class DiscoveryScanner(BaseScanner):
             return
 
     async def _check_graphql_introspection(self, ctx: ScanContext, output: ScannerOutput) -> None:
-        for path in _GRAPHQL_PATHS:
+        for path in GRAPHQL_PATHS:
             url = urljoin(ctx.target, path)
             try:
                 response = await ctx.client.post(url, json=_INTROSPECTION_QUERY)
