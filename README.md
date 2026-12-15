@@ -352,6 +352,26 @@ certificate expiry, ...) is left unmapped — an empty list — rather than forc
 technique that doesn't really fit. See `core/attack.py`'s module docstring for the full
 mapping table and the reasoning behind each entry.
 
+### Attack path correlation
+
+After verification, the scan runs a short, deterministic correlation pass
+(`core/attack_paths.py`) over the final finding list, looking for a small, explicit set
+of known high-value combinations — e.g. two or more independently confirmed findings
+that each already grant real administrative access on their own (JWT privilege
+escalation, BFLA, SQLi auth bypass, mass assignment, GraphQL field-level authz bypass)
+get combined into one "Multiple independent paths to administrative access" finding,
+and a confirmed XSS alongside a missing-HttpOnly-cookie finding gets combined into
+"Confirmed XSS can steal the session cookie directly". These appear as a dedicated
+"Attack Paths" section in the report (and `attack_paths` in the JSON output), always
+pointing back at the individual findings that make them up rather than introducing new
+ones.
+
+This is deliberately not autonomous multi-step attack planning — no reasoning about
+novel combinations, nothing dynamic, no LLM deciding what to try next. It's the same
+kind of correlation a human reviewing the raw finding list would make instantly, just
+automated so a long report doesn't bury it. CyberLens stays a deterministic tool, not
+an agent that decides what to do with a finding once it exists.
+
 ## What it checks
 
 ### Live-target modules (`cyberlens scan`)
