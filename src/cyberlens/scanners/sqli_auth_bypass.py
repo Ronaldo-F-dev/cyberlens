@@ -247,6 +247,12 @@ class SQLiAuthBypassScanner(BaseScanner):
         return Finding(
             id=f"sqli-auth-bypass-confirmed-{digest}",
             verify_context={"page_url": candidate.page_url, "payload": payload},
+            poc_context={
+                "action": candidate.action or candidate.page_url,
+                "method": candidate.method or "post",
+                "field_names": [field.name for field in candidate.fields],
+                "payload": payload,
+            },
             title="SQL Injection Authentication Bypass (Confirmed)",
             severity=severity_from_score(score),
             cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
