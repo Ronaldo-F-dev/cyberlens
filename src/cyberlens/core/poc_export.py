@@ -5,14 +5,32 @@ without installing CyberLens. Inspired by the "PoC standard" in
 Exploit-Garbage/Plumb's knowledge base: a single-file, stdlib-only script
 whose only required input is the target.
 
-Deliberately narrow: only generated for finding types whose whole proof is
-an anonymous GET/POST this script can replay byte-for-byte (denied without
-credentials, granted with them, or granted with none at all). Findings
-that need a real login, a multipart upload, or a browser session to
-reproduce (sqli_auth_bypass, mass_assignment, file_upload, idor) aren't
-covered here — a stdlib-only script can't drive a browser or hold a live
-session the way those checks do; their human-readable `evidence` field
-remains the reproduction path for those.
+Covers findings whose proof is a read-only HTTP exchange or a single
+state-changing POST this script can replay with plain `urllib` — including
+a login form submission, when the login itself is a native HTML form
+POST. It does NOT drive a real browser: a target whose login/registration
+only works via JS (an SPA submitting through fetch/XHR, not a native form
+POST — see core/auth.py's own docstring for why CyberLens itself always
+uses a real browser for this) will not reproduce here. Every generated
+script for such a case says so explicitly, pointing back at the finding's
+own `evidence`, which did use a real browser.
+
+Two things are never covered, on purpose:
+- `idor`'s sequential-ID finding (CWE-639, reusing the real authenticated
+  session's own cookies/token) — reproducing it would mean embedding a
+  live credential into a shareable report, a separate risk from "needs a
+  browser" that isn't worth taking for a PoC script. Its sibling
+  missing-auth finding (CWE-306) needs no session at all, so it IS
+  covered.
+- `mass_assignment`'s heuristic (response-echo) finding and
+  `file_upload`'s non-RCE/heuristic findings — these aren't a clean
+  binary "denied vs. granted" exchange to replay, just a signal that
+  needs a human to interpret; see their own `evidence` field instead.
+
+Nothing here ever creates a new account, uploads a new file, or otherwise
+repeats a side-effecting action the scan already performed once:
+`mass_assignment`'s PoC logs in with the account CyberLens already
+created during the scan — it never registers a second one.
 
 Every value taken from the scan (URLs, headers, a GraphQL query) is
 embedded via `repr()`, never raw string interpolation — it originates
@@ -54,6 +72,26 @@ def generate_poc(finding: Finding) -> str | None:
         return _graphql_poc(finding, context["url"], context["query"])
     if finding.id == "api-version-bola-confirmed":
         return _version_downgrade_poc(finding, context["original_url"], context["alt_url"])
+    if finding.id == "file-upload-rce-confirmed":
+        return _anon_only_poc(finding, context["url"])
+    if finding.id.startswith("broken-access-control-missing-auth-"):
+        return _anon_only_poc(finding, context["url"])
+    if finding.id.startswith("sqli-auth-bypass-confirmed-"):
+        return _form_post_bypass_poc(
+            finding,
+            context["action"],
+            context["field_names"],
+            context["payload"],
+        )
+    if finding.id == "mass-assignment-privilege-escalation-confirmed":
+        return _mass_assignment_login_poc(
+            finding,
+            context["login_action"],
+            context["login_fields"],
+            context["email"],
+            context["password"],
+            context["escalation_url"],
+        )
     return None
 
 
@@ -157,6 +195,96 @@ ALT_URL = {alt_url!r}
 def main():
     fetch("current version (anonymous, expected denied)", ORIGINAL_URL)
     fetch("alternate version (anonymous, expected granted)", ALT_URL)
+
+
+if __name__ == "__main__":
+    main()
+"""
+    )
+
+
+_BROWSER_CAVEAT = (
+    "Note: this is a raw HTTP POST, not a real browser. If the target's form is "
+    "JS-driven (an SPA submitting via fetch/XHR rather than a native form POST), "
+    "this will not reproduce the finding — see its own evidence, which used a real "
+    "browser instead."
+)
+
+
+def _form_post_bypass_poc(
+    finding: Finding, action: str, field_names: list[str], payload: str
+) -> str:
+    return (
+        _script_header(finding)
+        + _fetch_snippet()
+        + f"""
+import urllib.parse
+
+ACTION = {action!r}
+FIELD_NAMES = {field_names!r}
+PAYLOAD = {payload!r}
+
+
+def main():
+    data = urllib.parse.urlencode({{name: PAYLOAD for name in FIELD_NAMES}}).encode()
+    fetch("form submission with the bypass payload", ACTION, data=data)
+    print()
+    print({_BROWSER_CAVEAT!r})
+
+
+if __name__ == "__main__":
+    main()
+"""
+    )
+
+
+def _mass_assignment_login_poc(
+    finding: Finding,
+    login_action: str,
+    login_fields: list[dict],
+    email: str,
+    password: str,
+    escalation_url: str,
+) -> str:
+    login_data = {f["name"]: (password if f["type"] == "password" else email) for f in login_fields}
+    note = (
+        f"{_BROWSER_CAVEAT} This script logs in with the account CyberLens already "
+        "created during the scan — it never registers a new one."
+    )
+    return (
+        _script_header(finding)
+        + """
+import http.cookiejar
+import urllib.parse
+
+"""
+        + f"""
+LOGIN_ACTION = {login_action!r}
+LOGIN_DATA = {login_data!r}
+ESCALATION_URL = {escalation_url!r}
+
+
+def main():
+    cookie_jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
+
+    login_body = urllib.parse.urlencode(LOGIN_DATA).encode()
+    try:
+        response = opener.open(LOGIN_ACTION, data=login_body, timeout=10)
+        print(f"[login] HTTP {{response.status}}")
+    except urllib.error.HTTPError as exc:
+        print(f"[login] HTTP {{exc.code}}")
+
+    try:
+        response = opener.open(ESCALATION_URL, timeout=10)
+        body = response.read(1000).decode(errors="replace")
+        print(f"[escalation endpoint, now logged in] HTTP {{response.status}}")
+        print(body[:500])
+    except urllib.error.HTTPError as exc:
+        print(f"[escalation endpoint, now logged in] HTTP {{exc.code}}")
+
+    print()
+    print({note!r})
 
 
 if __name__ == "__main__":

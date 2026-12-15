@@ -69,6 +69,89 @@ def test_api_version_bola_poc_compiles_and_embeds_both_urls():
     assert "v1" in script
 
 
+def test_file_upload_rce_poc_compiles_and_embeds_url():
+    finding = _finding(
+        "file-upload-rce-confirmed",
+        poc_context={"url": "https://t.test/uploads/cyberlens-test-abc.php"},
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "cyberlens-test-abc.php" in script
+
+
+def test_idor_missing_auth_poc_compiles_and_embeds_url():
+    finding = _finding(
+        "broken-access-control-missing-auth-abc",
+        poc_context={"url": "https://t.test/api/orders/42"},
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "https://t.test/api/orders/42" in script
+
+
+def test_idor_sequential_id_has_no_poc():
+    # Deliberately uncovered: reproducing it needs the real authenticated
+    # session's own cookies/token, which this tool won't embed in a report.
+    finding = _finding(
+        "idor-sequential-id-abc",
+        verify_context=None,
+    )
+
+    assert generate_poc(finding) is None
+
+
+def test_sqli_auth_bypass_poc_compiles_and_embeds_payload():
+    finding = _finding(
+        "sqli-auth-bypass-confirmed-abc",
+        poc_context={
+            "action": "https://t.test/login",
+            "method": "post",
+            "field_names": ["username", "password"],
+            "payload": "' OR '1'='1'-- -",
+        },
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "OR '1'='1'" in script
+    assert "username" in script and "password" in script
+    assert "JS-driven" in script
+
+
+def test_mass_assignment_poc_compiles_and_never_reregisters():
+    finding = _finding(
+        "mass-assignment-privilege-escalation-confirmed",
+        poc_context={
+            "login_action": "https://t.test/login",
+            "login_method": "post",
+            "login_fields": [
+                {"name": "email", "type": "email"},
+                {"name": "password", "type": "password"},
+            ],
+            "email": "cyberlens@example.com",
+            "password": "Pw123!",
+            "escalation_url": "https://t.test/admin",
+        },
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "cyberlens@example.com" in script
+    assert "Pw123!" in script
+    assert "https://t.test/admin" in script
+    assert "never registers a new one" in script
+
+
 def test_untrusted_values_are_safely_escaped_not_injected():
     # A URL containing a quote and executable-looking text must end up as an inert
     # repr()'d string literal, never as unescaped code the generated script would run.
