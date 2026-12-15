@@ -3,11 +3,15 @@
 request rather than resting solely on the single probe that first produced it.
 
 Mirrors, in a lightweight deterministic form, what a human pentester does before writing
-up a tool's output: double-check it still holds before trusting it. Today this is
-implemented for the findings each scanner itself already labels heuristic (the
-boolean-blind SQLi/NoSQLi checks) — see each scanner's own `verify()` for why other
-"(Needs Manual Verification)" findings (bfla, csrf, account_creation) are judgment calls no
-re-probe can resolve, and stay unverified by design.
+up a tool's output: double-check it still holds before trusting it. Implemented for every
+finding whose own detection is a reproducible, deterministic signal — a true/false
+response difference (boolean-blind SQLi/NoSQLi), an anonymous-vs-forged-credential access
+comparison (jwt_auth's privilege-escalation proof, bfla's anonymous-access finding,
+sqli_auth_bypass, mass_assignment's confirmed finding). See each scanner's own `verify()`
+for why a *judgment call* no re-probe can resolve — whether an account a human controls is
+legitimately an administrator (bfla's authenticated/heuristic finding, csrf,
+account_creation, mass_assignment's response-echo heuristic finding) — stays unverified
+by design instead.
 """
 
 from __future__ import annotations

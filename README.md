@@ -171,22 +171,25 @@ cyberlens scan https://example.com --no-verify
 
 ### Finding verification
 
-Findings the scanner itself flags as heuristic — today, the boolean-based blind
-SQL/NoSQL injection checks (titled "... (Needs Manual Verification)") — are
-automatically re-probed with a fresh, independent request right before the report is
-written. Each one ends up marked in the report as **Reproduced** (the true/false
-response difference held again), **Not reproduced** (it didn't — a signal against a
-false positive, e.g. from a naturally dynamic page, rather than real injection), or
-**Re-probe failed** (the target was unreachable during the second check). A finding is
-never dropped automatically either way — the verification result is additional
-evidence for your own review, not a verdict. Disable with `--no-verify`.
+Every finding whose own detection is a reproducible, deterministic signal — the
+boolean-based blind SQL/NoSQL injection checks, `jwt_auth`'s privilege-escalation proof,
+`bfla`'s anonymous-access finding, `sqli_auth_bypass`, and `mass_assignment`'s confirmed
+(login-proven) finding — is automatically re-probed with a fresh, independent request (or,
+for the browser-driven ones, a fresh login attempt) right before the report is written.
+Each one ends up marked in the report as **Reproduced** (the same pattern held again),
+**Not reproduced** (it didn't — a signal against a false positive, e.g. from a naturally
+dynamic page, rather than a real finding), or **Re-probe failed** (the target was
+unreachable, or a browser couldn't be launched, during the second check). A finding is
+never dropped automatically either way — the verification result is additional evidence
+for your own review, not a verdict. Disable with `--no-verify`.
 
 Other "Needs Manual Verification" findings (`bfla`'s authenticated-heuristic case,
-`csrf`'s missing-token case, `account_creation`) stay manual by design: re-sending the
-same request would just reproduce identically every time, since what's actually
-uncertain there is a judgment call (is this test account legitimately an admin? does
-this form's action matter enough to need a token?) that no automated re-probe can
-settle.
+`csrf`'s missing-token case, `account_creation`, `mass_assignment`'s response-echo
+heuristic case) stay manual by design: what's actually uncertain there is a judgment call
+(is this test account legitimately an admin? does this form's action matter enough to need
+a token?) that no automated re-probe can settle — or, for `mass_assignment`'s heuristic
+case specifically, re-probing it would mean registering a second real account, which this
+tool won't do.
 
 ### Testing pages/forms that require being logged in
 
