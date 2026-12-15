@@ -187,6 +187,7 @@ class GraphQLAuthzScanner(BaseScanner):
             "whether the field is reachable only through a UI that itself enforces login — "
             "GraphQL's single endpoint means every field must defend itself.",
             affected_endpoint=url,
+            poc_context={"url": url, "query": query},
         )
 
 

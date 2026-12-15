@@ -119,6 +119,7 @@ class ApiVersionBolaScanner(BaseScanner):
             "applied to every version), not per-version; retire and actually remove old API "
             "versions rather than leaving them mounted indefinitely.",
             affected_endpoint=alt_url,
+            poc_context={"original_url": original_url, "alt_url": alt_url},
         )
 
 
