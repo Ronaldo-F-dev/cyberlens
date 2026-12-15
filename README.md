@@ -360,8 +360,10 @@ of known high-value combinations — e.g. two or more independently confirmed fi
 that each already grant real administrative access on their own (JWT privilege
 escalation, BFLA, SQLi auth bypass, mass assignment, GraphQL field-level authz bypass)
 get combined into one "Multiple independent paths to administrative access" finding,
-and a confirmed XSS alongside a missing-HttpOnly-cookie finding gets combined into
-"Confirmed XSS can steal the session cookie directly". These appear as a dedicated
+a confirmed XSS alongside a missing-HttpOnly-cookie finding gets combined into
+"Confirmed XSS can steal the session cookie directly", and an SSRF reaching cloud
+instance metadata alongside an independently leaked secret gets combined into "Cloud
+credentials exposed through two independent paths". These appear as a dedicated
 "Attack Paths" section in the report (and `attack_paths` in the JSON output), always
 pointing back at the individual findings that make them up rather than introducing new
 ones.
