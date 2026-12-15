@@ -57,6 +57,11 @@ def test_deserialization_signature_maps_to_exploit_only():
     assert [t.id for t in techniques] == ["T1190"]
 
 
+def test_api_version_bola_maps_to_exploit_only():
+    techniques = techniques_for("api-version-bola-confirmed")
+    assert [t.id for t in techniques] == ["T1190"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []
