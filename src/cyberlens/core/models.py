@@ -82,6 +82,20 @@ class Finding(BaseModel):
         "exact probe that produced it (never serialized into JSON/SARIF/the report — see "
         "exclude=True). None for scanners that don't implement verify().",
     )
+    poc_context: dict | None = Field(
+        default=None,
+        exclude=True,
+        description="Internal-only: enough state to build a standalone PoC reproduction "
+        "script for this finding (see core/poc_export.py). Separate from verify_context "
+        "because some findings have one without the other. None if no PoC generator "
+        "handles this finding's id.",
+    )
+    poc_script: str | None = Field(
+        default=None,
+        description="A standalone, dependency-free Python script that replays the exact "
+        "HTTP exchange that produced this finding, generated post-scan from poc_context "
+        "(see core/poc_export.py). None for findings no generator covers.",
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
