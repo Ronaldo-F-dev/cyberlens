@@ -45,6 +45,7 @@ import httpx
 
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
+from cyberlens.core.proof_snippet import extract_data_snippet
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
 _ID_SEGMENT = re.compile(r"/(\d{1,10})(?=/|$|\?)")
@@ -143,27 +144,59 @@ class IdorScanner(BaseScanner):
             and len(neighbor_response.content) >= _MIN_BODY_BYTES
             and neighbor_response.content != own_response.content
         ):
-            score = 7.1
+            own_snippet = extract_data_snippet(own_response)
+            neighbor_snippet = extract_data_snippet(neighbor_response)
+            has_concrete_proof = bool(
+                own_snippet and neighbor_snippet and own_snippet != neighbor_snippet
+            )
+            score = 8.6 if has_concrete_proof else 7.1
+            title = (
+                "Insecure Direct Object Reference (IDOR, Confirmed)"
+                if has_concrete_proof
+                else "Possible Insecure Direct Object Reference (IDOR)"
+            )
+            evidence = (
+                f"GET {url} -> {own_response.status_code} "
+                f"({len(own_response.content)} bytes); GET {neighbor_url} -> "
+                f"{neighbor_response.status_code} ({len(neighbor_response.content)} bytes, "
+                "different content)"
+            )
+            description = (
+                f"Using the same authenticated session that successfully fetched "
+                f"{url}, substituting its resource ID ({original_id} -> {neighbor_id}) also "
+                "returned a distinct, seemingly valid response."
+            )
+            impact = (
+                "An authenticated user may be able to read (and, if the endpoint also "
+                "accepts writes, modify) other users' resources simply by changing an ID in "
+                "the request — a broken access control failure."
+            )
+            if has_concrete_proof:
+                evidence += (
+                    f". Own session's record: {own_snippet}. Neighboring-ID record: "
+                    f"{neighbor_snippet} — concrete proof these are two different users' "
+                    "records, not just two different byte counts."
+                )
+                description += (
+                    f" This session's own record has {own_snippet}, while the neighboring "
+                    f"ID's record has {neighbor_snippet} — two visibly different identities."
+                )
+            else:
+                impact += (
+                    " This is heuristic: manually confirm the response actually belongs to "
+                    "a different user/record before prioritizing remediation."
+                )
             return (
                 Finding(
                     id=f"idor-sequential-id-{hashlib.sha1(f'{url}:{neighbor_url}'.encode()).hexdigest()[:10]}",
-                    title="Possible Insecure Direct Object Reference (IDOR)",
+                    title=title,
                     severity=severity_from_score(score),
                     cvss_vector="AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
                     cvss_score=score,
                     cwe="CWE-639",
-                    description=f"Using the same authenticated session that successfully fetched "
-                    f"{url}, substituting its resource ID ({original_id} -> {neighbor_id}) also "
-                    "returned a distinct, seemingly valid response.",
-                    evidence=f"GET {url} -> {own_response.status_code} "
-                    f"({len(own_response.content)} bytes); GET {neighbor_url} -> "
-                    f"{neighbor_response.status_code} ({len(neighbor_response.content)} bytes, "
-                    "different content)",
-                    impact="An authenticated user may be able to read (and, if the endpoint also "
-                    "accepts writes, modify) other users' resources simply by changing an ID in "
-                    "the request — a broken access control failure. This is heuristic: manually "
-                    "confirm the response actually belongs to a different user/record before "
-                    "prioritizing remediation.",
+                    description=description,
+                    evidence=evidence,
+                    impact=impact,
                     remediation="Verify server-side, on every request, that the authenticated "
                     "user actually owns or is authorized to access the specific resource ID "
                     "requested — never rely on an ID being hard to guess as an access control.",

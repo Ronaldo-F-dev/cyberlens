@@ -48,6 +48,34 @@ async def test_sequential_id_idor_detected(http_client):
 
 
 @respx.mock
+async def test_sequential_id_idor_confirmed_with_concrete_pii_proof(http_client):
+    respx.get("https://api.target.test/orders/42").mock(
+        return_value=Response(
+            200, json={"id": 42, "email": "alice@example.com", "note": "order details padding"}
+        )
+    )
+    respx.get("https://api.target.test/orders/41").mock(
+        return_value=Response(
+            200, json={"id": 41, "email": "bob@example.com", "note": "order details padding"}
+        )
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    ctx.authenticated = True
+    ctx.observed_get_requests = ["https://api.target.test/orders/42"]
+
+    output = await IdorScanner().run(ctx)
+
+    idor_findings = [f for f in output.findings if f.id.startswith("idor-sequential-id-")]
+    assert len(idor_findings) == 1
+    finding = idor_findings[0]
+    assert finding.title == "Insecure Direct Object Reference (IDOR, Confirmed)"
+    assert "alice@example.com" in finding.evidence
+    assert "bob@example.com" in finding.evidence
+    assert finding.cvss_score == 8.6
+
+
+@respx.mock
 async def test_no_idor_when_neighbor_id_is_blocked(http_client):
     respx.get("https://api.target.test/orders/42").mock(
         return_value=Response(200, text="order 42 belongs to Alice " * 5)
