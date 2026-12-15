@@ -32,6 +32,8 @@ Propagates the session two ways, covering both common SPA auth patterns:
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from playwright.async_api import async_playwright
 
 from cyberlens.core.form_interaction import field_selector, find_submit_control, looks_successful
@@ -76,6 +78,19 @@ def looks_like_login_form(form) -> bool:
     return has_password and not has_confirm_password
 
 
+@dataclass
+class LoginResult:
+    """The session a successful login produced, with no ScanContext mutation —
+    `login_with_browser` is pure so it can be reused by a caller that must NOT
+    touch the shared `ctx` (e.g. mass_assignment.py, which runs concurrently
+    with other scanners that rely on `ctx.client`/`ctx.authenticated` meaning
+    *the* authenticated session, not some other account this one just tried)."""
+
+    cookies: list[dict] = field(default_factory=list)
+    local_storage: dict[str, str] = field(default_factory=dict)
+    bearer_token: str | None = None
+
+
 async def attempt_login(ctx: ScanContext, username: str, password: str) -> tuple[bool, str]:
     """Find a login-like form among `ctx.discovered_forms`, fill it in with
     `username`/`password` via a real browser, and click submit.
@@ -99,40 +114,59 @@ async def attempt_login(ctx: ScanContext, username: str, password: str) -> tuple
                 return False, f"no Playwright browser could be launched: {exc}"
 
             try:
-                return await _perform_login(ctx, browser, candidate, username, password)
+                result = await login_with_browser(browser, candidate, username, password)
             finally:
                 await browser.close()
     except Exception as exc:
         return False, f"login attempt raised an unexpected error: {exc!r}"
 
+    if result is None:
+        return False, f"login at {candidate.page_url} did not appear to succeed"
 
-async def _perform_login(ctx: ScanContext, browser, candidate, username: str, password: str) -> tuple[bool, str]:
+    ctx.auth_cookies = result.cookies
+    for cookie in result.cookies:
+        try:
+            ctx.client.cookies.set(cookie["name"], cookie["value"], domain=cookie.get("domain") or "")
+        except Exception:
+            continue
+
+    ctx.auth_local_storage = result.local_storage
+    if result.bearer_token:
+        ctx.client.headers["Authorization"] = f"Bearer {result.bearer_token}"
+
+    ctx.authenticated = True
+    return True, f"logged in as {username} via {candidate.page_url}"
+
+
+async def login_with_browser(browser, candidate, username: str, password: str) -> LoginResult | None:
+    """Drive `browser` to fill in and submit `candidate` with `username`/
+    `password`, and return the resulting session — or None if the attempt
+    didn't appear to succeed, for any reason. Touches nothing but `candidate`
+    (corrected with the real method/action observed, same reasoning as
+    account_creation.py) and the browser itself; never a ScanContext."""
     context = await browser.new_context(ignore_https_errors=True)
     try:
         page = await context.new_page()
         await page.goto(candidate.page_url, timeout=_NAV_TIMEOUT_MS, wait_until="load")
 
         filled_any = False
-        for field in candidate.fields:
-            locator = page.locator(field_selector(field)).first
+        for form_field in candidate.fields:
+            locator = page.locator(field_selector(form_field)).first
             try:
                 if await locator.count() == 0:
                     continue
-                value = password if field.type == "password" else username
+                value = password if form_field.type == "password" else username
                 await locator.fill(value, timeout=_ACTION_TIMEOUT_MS)
                 filled_any = True
             except Exception:
                 continue
 
         if not filled_any:
-            return False, (
-                f"none of the {len(candidate.fields)} detected field(s) on "
-                f"{candidate.page_url} could be filled in"
-            )
+            return None
 
         submit = await find_submit_control(page)
         if submit is None:
-            return False, f"no submit-like button was found on {candidate.page_url}"
+            return None
 
         captured_requests: list[tuple[str, str]] = []
         page.on(
@@ -156,7 +190,7 @@ async def _perform_login(ctx: ScanContext, browser, candidate, username: str, pa
         final_url = page.url
 
         if not looks_successful(final_html, final_url, original_url, LOGIN_ERROR_MARKERS, LOGIN_SUCCESS_MARKERS):
-            return False, f"login at {candidate.page_url} did not appear to succeed"
+            return None
 
         # Correct the stored form's method/action with what actually got sent,
         # now that we know it — a static HTML guess (crawler.py's _guess_method,
@@ -171,14 +205,6 @@ async def _perform_login(ctx: ScanContext, browser, candidate, username: str, pa
             candidate.action = real_url
 
         cookies = await context.cookies()
-        ctx.auth_cookies = cookies
-        for cookie in cookies:
-            try:
-                ctx.client.cookies.set(
-                    cookie["name"], cookie["value"], domain=cookie.get("domain") or ""
-                )
-            except Exception:
-                continue
 
         # Captured whole, not just the one key that looks like a token: some
         # apps split auth state across several keys (access token, refresh
@@ -186,14 +212,8 @@ async def _perform_login(ctx: ScanContext, browser, candidate, username: str, pa
         # would still leave a freshly-created browser context looking logged
         # out to app code that also checks for those other keys.
         storage = await _capture_local_storage(page)
-        ctx.auth_local_storage = storage
 
-        token = find_bearer_token(storage)
-        if token:
-            ctx.client.headers["Authorization"] = f"Bearer {token}"
-
-        ctx.authenticated = True
-        return True, f"logged in as {username} via {candidate.page_url}"
+        return LoginResult(cookies=cookies, local_storage=storage, bearer_token=find_bearer_token(storage))
     finally:
         await context.close()
 
