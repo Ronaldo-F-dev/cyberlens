@@ -190,6 +190,11 @@
         <h4>{{ t.remediation }}</h4>
         <p>{{ finding.remediation }}</p>
         {% endif %}
+
+        {% if finding.poc_script %}
+        <h4>{{ t.poc_script }}</h4>
+        <pre class="evidence">{{ finding.poc_script }}</pre>
+        {% endif %}
     </div>
     {% endfor %}
 </section>

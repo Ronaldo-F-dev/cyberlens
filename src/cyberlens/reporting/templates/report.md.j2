@@ -151,6 +151,14 @@
 {{ finding.remediation|mdsafe }}
 
 {% endif %}
+{% if finding.poc_script %}
+**{{ t.poc_script }}**
+
+```python
+{{ finding.poc_script }}
+```
+
+{% endif %}
 ---
 {% endfor %}
 
