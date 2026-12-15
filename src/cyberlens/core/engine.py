@@ -36,6 +36,7 @@ from cyberlens.scanners.infra_exposure import InfraExposureScanner
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from cyberlens.scanners.ldap_injection import LDAPInjectionScanner
 from cyberlens.scanners.lfi import LFIScanner
+from cyberlens.scanners.mass_assignment import MassAssignmentScanner
 from cyberlens.scanners.nosql_injection import NoSQLInjectionScanner
 from cyberlens.scanners.open_redirect import OpenRedirectScanner
 from cyberlens.scanners.param_fuzzing import ParamFuzzingScanner
@@ -82,6 +83,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "dns_hardening": DNSHardeningScanner,
     "param_fuzzing": ParamFuzzingScanner,
     "account_creation": AccountCreationScanner,
+    "mass_assignment": MassAssignmentScanner,
     "idor": IdorScanner,
     "bfla": BFLAScanner,
     "ssrf": SSRFScanner,
@@ -130,6 +132,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "xxe",
         "param_fuzzing",
         "account_creation",
+        "mass_assignment",
         "idor",
         "bfla",
         "ssrf",
