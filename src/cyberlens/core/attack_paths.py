@@ -43,6 +43,17 @@ _ADMIN_ACCESS_PREFIXES = (
 _XSS_PREFIXES = ("xss-reflected-", "dom-xss-confirmed-")
 _MISSING_HTTPONLY_ID = "storage-cookie-readable-via-js"
 
+# SSRF reaching the cloud metadata service proves the request can retrieve
+# whatever that service holds (commonly short-lived IAM credentials), but
+# doesn't by itself prove those credentials are live or grant anything real.
+# A long-lived credential for the same kind of infrastructure found
+# independently (in a JS bundle, a leaked .env/.git config, ...) points at
+# the same underlying weakness — credentials for this stack are generally
+# too exposed — and makes the SSRF path worth prioritizing immediately
+# rather than filed as "theoretical until proven otherwise".
+_SSRF_CLOUD_METADATA_PREFIX = "ssrf-cloud-metadata-"
+_SECRETS_LEAK_PREFIX = "secrets-leak-"
+
 
 def correlate_findings(findings: list[Finding]) -> list[AttackPath]:
     paths: list[AttackPath] = []
@@ -76,6 +87,24 @@ def correlate_findings(findings: list[Finding]) -> list[AttackPath]:
                 "attacker the victim's session outright.",
                 severity=Severity.CRITICAL,
                 finding_ids=[f.id for f in xss_findings] + [httponly_finding.id],
+            )
+        )
+
+    ssrf_metadata = [f for f in findings if f.id.startswith(_SSRF_CLOUD_METADATA_PREFIX)]
+    leaked_secrets = [f for f in findings if f.id.startswith(_SECRETS_LEAK_PREFIX)]
+    if ssrf_metadata and leaked_secrets:
+        paths.append(
+            AttackPath(
+                title="Cloud credentials exposed through two independent paths",
+                description="An SSRF finding reaches the cloud instance metadata service "
+                "(which commonly hands back live IAM credentials), and a separate leaked "
+                "secret was found independently elsewhere on this target. Worth "
+                "investigating together: both point at the same underlying weakness — "
+                "credentials for this infrastructure are too exposed — and an attacker "
+                "already holding the SSRF-obtained token may find the leaked secret grants "
+                "further access.",
+                severity=Severity.CRITICAL,
+                finding_ids=[f.id for f in ssrf_metadata] + [f.id for f in leaked_secrets],
             )
         )
 

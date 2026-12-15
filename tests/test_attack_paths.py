@@ -52,6 +52,27 @@ def test_xss_without_missing_httponly_does_not_correlate():
     assert paths == []
 
 
+def test_ssrf_cloud_metadata_and_leaked_secret_correlate():
+    findings = [
+        _finding("ssrf-cloud-metadata-abc123"),
+        _finding("secrets-leak-aws-access-key"),
+    ]
+
+    paths = correlate_findings(findings)
+
+    assert len(paths) == 1
+    assert "Cloud credentials exposed" in paths[0].title
+    assert set(paths[0].finding_ids) == {"ssrf-cloud-metadata-abc123", "secrets-leak-aws-access-key"}
+
+
+def test_ssrf_cloud_metadata_without_leaked_secret_does_not_correlate():
+    findings = [_finding("ssrf-cloud-metadata-abc123")]
+
+    paths = correlate_findings(findings)
+
+    assert paths == []
+
+
 def test_unrelated_findings_produce_no_attack_paths():
     findings = [_finding("headers-missing-csp"), _finding("tls-weak-cipher")]
 
