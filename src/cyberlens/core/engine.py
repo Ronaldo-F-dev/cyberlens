@@ -26,6 +26,7 @@ from cyberlens.scanners.command_injection import CommandInjectionScanner
 from cyberlens.scanners.crawler import CrawlerScanner
 from cyberlens.scanners.crlf_injection import CRLFInjectionScanner
 from cyberlens.scanners.csrf import CSRFScanner
+from cyberlens.scanners.deserialization import DeserializationScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
 from cyberlens.scanners.dom_xss import DomXSSScanner
 from cyberlens.scanners.dns_hardening import DNSHardeningScanner
@@ -75,6 +76,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "sqli_auth_bypass": SQLiAuthBypassScanner,
     "sri": SRIScanner,
     "csrf": CSRFScanner,
+    "deserialization": DeserializationScanner,
     "email_security": EmailSecurityScanner,
     "waf": WAFScanner,
     "infra_exposure": InfraExposureScanner,
@@ -130,6 +132,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "sqli_auth_bypass",
         "sri",
         "csrf",
+        "deserialization",
         "ssti",
         "command_injection",
         "nosql_injection",
