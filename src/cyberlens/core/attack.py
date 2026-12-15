@@ -169,6 +169,9 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("account-creation-no-bot-protection", ("T1585.002",)),
     ("mass-assignment-privilege-escalation-confirmed", ("T1190", "T1078")),
     ("mass-assignment-field-accepted", ("T1190",)),
+    ("file-upload-rce-confirmed", ("T1190", "T1059")),
+    ("file-upload-unrestricted-type", ("T1190",)),
+    ("file-upload-accepted-dangerous-extension", ("T1190",)),
     # Supply chain
     ("local-dependency-vuln-", ("T1195.001",)),
     ("local-dangerous-js-", ("T1059",)),

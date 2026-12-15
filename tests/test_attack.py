@@ -37,6 +37,16 @@ def test_mass_assignment_heuristic_maps_to_exploit_only():
     assert [t.id for t in techniques] == ["T1190"]
 
 
+def test_file_upload_rce_maps_to_exploit_and_execution():
+    techniques = techniques_for("file-upload-rce-confirmed")
+    assert [t.id for t in techniques] == ["T1190", "T1059"]
+
+
+def test_file_upload_unrestricted_maps_to_exploit_only():
+    techniques = techniques_for("file-upload-unrestricted-type")
+    assert [t.id for t in techniques] == ["T1190"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []
