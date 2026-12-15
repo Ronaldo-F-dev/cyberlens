@@ -99,6 +99,18 @@ class PassedControl(BaseModel):
     scanner: str = ""
 
 
+class AttackPath(BaseModel):
+    """A deterministic correlation between two or more already-reported findings that
+    combine into a worse outcome than either implies alone — see core/attack_paths.py.
+    Not a new vulnerability class on its own: every finding_id here also appears as its
+    own Finding in the report."""
+
+    title: str
+    description: str
+    severity: Severity
+    finding_ids: list[str] = Field(default_factory=list)
+
+
 class FormField(BaseModel):
     name: str
     type: str = "text"
@@ -132,6 +144,12 @@ class ScanResult(BaseModel):
     tech_fingerprint: dict[str, str] = Field(default_factory=dict)
     findings: list[Finding] = Field(default_factory=list)
     passed_controls: list[PassedControl] = Field(default_factory=list)
+    attack_paths: list[AttackPath] = Field(
+        default_factory=list,
+        description="Deterministic correlations between findings already in `findings` that "
+        "combine into a worse outcome together — see core/attack_paths.py. Computed after "
+        "verification, from the final finding list.",
+    )
     discovered_endpoints: list[str] = Field(
         default_factory=list,
         description="Every path/URL confirmed reachable by discovery/crawler (sensitive "
