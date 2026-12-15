@@ -29,6 +29,7 @@ from cyberlens.scanners.discovery import DiscoveryScanner
 from cyberlens.scanners.dom_xss import DomXSSScanner
 from cyberlens.scanners.dns_hardening import DNSHardeningScanner
 from cyberlens.scanners.email_security import EmailSecurityScanner
+from cyberlens.scanners.file_upload import FileUploadScanner
 from cyberlens.scanners.headers import HeadersScanner
 from cyberlens.scanners.host_header_injection import HostHeaderInjectionScanner
 from cyberlens.scanners.idor import IdorScanner
@@ -84,6 +85,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "param_fuzzing": ParamFuzzingScanner,
     "account_creation": AccountCreationScanner,
     "mass_assignment": MassAssignmentScanner,
+    "file_upload": FileUploadScanner,
     "idor": IdorScanner,
     "bfla": BFLAScanner,
     "ssrf": SSRFScanner,
@@ -133,6 +135,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "param_fuzzing",
         "account_creation",
         "mass_assignment",
+        "file_upload",
         "idor",
         "bfla",
         "ssrf",
