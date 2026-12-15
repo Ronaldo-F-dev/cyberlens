@@ -30,6 +30,7 @@ from cyberlens.scanners.dom_xss import DomXSSScanner
 from cyberlens.scanners.dns_hardening import DNSHardeningScanner
 from cyberlens.scanners.email_security import EmailSecurityScanner
 from cyberlens.scanners.file_upload import FileUploadScanner
+from cyberlens.scanners.graphql_authz import GraphQLAuthzScanner
 from cyberlens.scanners.headers import HeadersScanner
 from cyberlens.scanners.host_header_injection import HostHeaderInjectionScanner
 from cyberlens.scanners.idor import IdorScanner
@@ -88,6 +89,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "file_upload": FileUploadScanner,
     "idor": IdorScanner,
     "bfla": BFLAScanner,
+    "graphql_authz": GraphQLAuthzScanner,
     "ssrf": SSRFScanner,
     "lfi": LFIScanner,
     "open_redirect": OpenRedirectScanner,
@@ -138,6 +140,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "file_upload",
         "idor",
         "bfla",
+        "graphql_authz",
         "ssrf",
         "lfi",
         "open_redirect",
