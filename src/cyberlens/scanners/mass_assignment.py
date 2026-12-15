@@ -247,7 +247,15 @@ class MassAssignmentScanner(BaseScanner):
                 escalation_url = await self._prove_escalation(ctx, browser, email, password)
 
             if escalation_url:
-                return self._confirmed_finding(candidate, email, password, escalation_url), None
+                login_candidate = next(
+                    (f for f in ctx.discovered_forms if looks_like_login_form(f)), None
+                )
+                return (
+                    self._confirmed_finding(
+                        candidate, email, password, escalation_url, login_candidate
+                    ),
+                    None,
+                )
             if echoed_field:
                 return self._heuristic_finding(candidate, email, echoed_field), None
 
@@ -415,11 +423,29 @@ class MassAssignmentScanner(BaseScanner):
             )
 
     def _confirmed_finding(
-        self, candidate, email: str | None, password: str | None, escalation_url: str
+        self,
+        candidate,
+        email: str | None,
+        password: str | None,
+        escalation_url: str,
+        login_candidate=None,
     ) -> Finding:
         score = 9.8
+        poc_context = None
+        if login_candidate is not None and email and password:
+            poc_context = {
+                "login_action": login_candidate.action or login_candidate.page_url,
+                "login_method": login_candidate.method or "post",
+                "login_fields": [
+                    {"name": f.name, "type": f.type} for f in login_candidate.fields
+                ],
+                "email": email,
+                "password": password,
+                "escalation_url": escalation_url,
+            }
         return Finding(
             verify_context={"email": email, "password": password, "escalation_url": escalation_url},
+            poc_context=poc_context,
             id="mass-assignment-privilege-escalation-confirmed",
             title="Mass Assignment Grants Real Admin Access at Registration (Confirmed)",
             severity=severity_from_score(score),
