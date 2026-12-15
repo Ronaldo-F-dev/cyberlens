@@ -31,7 +31,6 @@ GET-only, so no `--active-forms` gate needed.
 from __future__ import annotations
 
 import hashlib
-import re
 import uuid
 from urllib.parse import urljoin, urlparse
 
@@ -40,16 +39,12 @@ import httpx
 from cyberlens.core.admin_candidates import GATE_MARKERS, select_admin_candidates
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.models import Finding, PassedControl
+from cyberlens.core.proof_snippet import extract_html_snippet
 from cyberlens.scanners.base import BaseScanner, ScanContext, ScannerOutput
 
 _MAX_CANDIDATES = 21  # the 16 curated paths below, plus room for a few observed-endpoint matches
 _LENGTH_TOLERANCE_BYTES = 32
 _TIMEOUT_SECONDS = 10.0
-
-_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
-_HEADING_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
-_TAG_RE = re.compile(r"<[^>]+>")
-_MAX_SNIPPET_LENGTH = 120
 
 
 class BFLAScanner(BaseScanner):
@@ -144,7 +139,7 @@ class BFLAScanner(BaseScanner):
             "AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N" if heuristic else "AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N"
         )
         digest = hashlib.sha1(url.encode()).hexdigest()[:10]
-        snippet = _extract_proof_snippet(response)
+        snippet = extract_html_snippet(response.text)
         evidence = f"GET {url} -> content distinct from the site's not-found baseline, with no login-gate marker in the response."
         if snippet:
             evidence += f" Retrieved content: \"{snippet}\" — proof of what was actually accessed, not just that something was."
@@ -169,18 +164,6 @@ class BFLAScanner(BaseScanner):
         )
 
 
-def _extract_proof_snippet(response: httpx.Response) -> str | None:
-    """Pull a short, human-readable piece of concrete content out of a response —
-    its `<title>` or first `<h1>` — as proof of *what* was retrieved, not only that
-    the response differed from a baseline."""
-    body = response.text
-    match = _TITLE_RE.search(body) or _HEADING_RE.search(body)
-    if not match:
-        return None
-    text = _TAG_RE.sub("", match.group(1)).strip()
-    if not text:
-        return None
-    return text[:_MAX_SNIPPET_LENGTH]
 
 
 def _looks_functional(response: httpx.Response, baseline: dict | None) -> bool:
