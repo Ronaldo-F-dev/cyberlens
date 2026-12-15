@@ -15,6 +15,7 @@ from cyberlens.core.auth import attempt_login
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.http_client import build_client
 from cyberlens.core.models import Finding, PassedControl, ScanResult
+from cyberlens.core.poc_export import generate_poc
 from cyberlens.core.session_import import load_session
 from cyberlens.core.verification import verify_findings
 from cyberlens.scanners.account_creation import AccountCreationScanner
@@ -280,6 +281,9 @@ async def run_scan(
             _notify(on_progress, "done", "verify")
 
         result.attack_paths = correlate_findings(result.findings)
+
+        for finding in result.findings:
+            finding.poc_script = generate_poc(finding)
 
         return result
     finally:
