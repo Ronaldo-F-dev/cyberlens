@@ -111,18 +111,18 @@ async def test_plain_login_form_ignored_regardless_of_method(http_client):
 # --- Pure decision-logic helpers: no browser needed ---
 
 
-def test_looks_like_registration_form_by_url_keyword():
+def testlooks_like_registration_form_by_url_keyword():
     form = DiscoveredForm(page_url="https://target.test/signup", action="https://target.test/signup")
-    assert account_creation_module._looks_like_registration_form(form) is True
+    assert account_creation_module.looks_like_registration_form(form) is True
 
 
-def test_looks_like_registration_form_by_password_confirm_fields():
+def testlooks_like_registration_form_by_password_confirm_fields():
     form = DiscoveredForm(
         page_url="https://target.test/join-us",
         action="https://target.test/join-us",
         fields=[FormField(name="password", type="password"), FormField(name="confirm_password", type="password")],
     )
-    assert account_creation_module._looks_like_registration_form(form) is True
+    assert account_creation_module.looks_like_registration_form(form) is True
 
 
 def test_plain_login_form_not_treated_as_registration():
@@ -131,15 +131,15 @@ def test_plain_login_form_not_treated_as_registration():
         action="https://target.test/login",
         fields=[FormField(name="username", type="text"), FormField(name="password", type="password")],
     )
-    assert account_creation_module._looks_like_registration_form(form) is False
+    assert account_creation_module.looks_like_registration_form(form) is False
 
 
-def test_has_captcha_markers_detects_recaptcha():
-    assert account_creation_module._has_captcha_markers('<div class="g-recaptcha"></div>') is True
+def testhas_captcha_markers_detects_recaptcha():
+    assert account_creation_module.has_captcha_markers('<div class="g-recaptcha"></div>') is True
 
 
-def test_has_captcha_markers_absent():
-    assert account_creation_module._has_captcha_markers("<form>plain form</form>") is False
+def testhas_captcha_markers_absent():
+    assert account_creation_module.has_captcha_markers("<form>plain form</form>") is False
 
 
 

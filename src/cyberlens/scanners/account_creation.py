@@ -57,12 +57,14 @@ _CAPTCHA_MARKERS = (
     "g-recaptcha", "grecaptcha", "recaptcha", "h-captcha", "hcaptcha",
     "cf-turnstile", "turnstile", "captcha",
 )
-_ERROR_MARKERS = (
+# Public: also used by scanners/mass_assignment.py, which submits the same kind
+# of registration form but with extra privilege-looking fields merged in.
+REGISTRATION_ERROR_MARKERS = (
     "already exists", "already registered", "already taken", "already in use",
     "invalid email", "invalid password", "error", "erreur", "déjà utilisé",
     "déjà inscrit", "required", "requis",
 )
-_SUCCESS_MARKERS = (
+REGISTRATION_SUCCESS_MARKERS = (
     "welcome", "bienvenue", "account created", "compte créé", "verify your email",
     "vérifiez votre e-mail", "check your inbox", "confirmez votre inscription",
     "registration successful", "inscription réussie",
@@ -82,7 +84,7 @@ class AccountCreationScanner(BaseScanner):
         # submit control rather than building an HTTP request itself, the
         # static method never mattered to begin with.
         candidate = next(
-            (f for f in ctx.discovered_forms if _looks_like_registration_form(f)),
+            (f for f in ctx.discovered_forms if looks_like_registration_form(f)),
             None,
         )
 
@@ -152,7 +154,7 @@ class AccountCreationScanner(BaseScanner):
             page = await context.new_page()
             await page.goto(candidate.page_url, timeout=_NAV_TIMEOUT_MS, wait_until="load")
 
-            if _has_captcha_markers(await page.content()):
+            if has_captcha_markers(await page.content()):
                 return None, PassedControl(
                     label="CAPTCHA protection present on registration form",
                     detail=f"The registration form at {candidate.page_url} includes a "
@@ -269,7 +271,7 @@ class AccountCreationScanner(BaseScanner):
             await context.close()
 
 
-def _looks_like_registration_form(form) -> bool:
+def looks_like_registration_form(form) -> bool:
     haystack = f"{form.page_url} {form.action}".lower()
     if any(marker in haystack for marker in _REGISTRATION_URL_MARKERS):
         return True
@@ -284,10 +286,10 @@ def _looks_like_registration_form(form) -> bool:
     return has_password and has_confirm_password
 
 
-def _has_captcha_markers(html: str) -> bool:
+def has_captcha_markers(html: str) -> bool:
     lowered = html.lower()
     return any(marker in lowered for marker in _CAPTCHA_MARKERS)
 
 
 def _looks_successful(final_html: str, final_url: str, original_url: str) -> bool:
-    return looks_successful(final_html, final_url, original_url, _ERROR_MARKERS, _SUCCESS_MARKERS)
+    return looks_successful(final_html, final_url, original_url, REGISTRATION_ERROR_MARKERS, REGISTRATION_SUCCESS_MARKERS)
