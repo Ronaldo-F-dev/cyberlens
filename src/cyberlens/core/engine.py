@@ -10,6 +10,7 @@ from typing import Callable
 
 import httpx
 
+from cyberlens.core.attack_paths import correlate_findings
 from cyberlens.core.auth import attempt_login
 from cyberlens.core.cvss import severity_from_score
 from cyberlens.core.http_client import build_client
@@ -271,6 +272,8 @@ async def run_scan(
             _notify(on_progress, "start", "verify")
             await verify_findings(result.findings, ctx, ALL_SCANNERS)
             _notify(on_progress, "done", "verify")
+
+        result.attack_paths = correlate_findings(result.findings)
 
         return result
     finally:
