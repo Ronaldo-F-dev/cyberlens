@@ -167,6 +167,8 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("dns-dnssec-not-enabled", ("T1584.001",)),
     # Account abuse
     ("account-creation-no-bot-protection", ("T1585.002",)),
+    ("mass-assignment-privilege-escalation-confirmed", ("T1190", "T1078")),
+    ("mass-assignment-field-accepted", ("T1190",)),
     # Supply chain
     ("local-dependency-vuln-", ("T1195.001",)),
     ("local-dangerous-js-", ("T1059",)),

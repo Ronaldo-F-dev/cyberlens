@@ -27,6 +27,16 @@ def test_sqli_auth_bypass_maps_to_exploit_and_valid_accounts():
     assert [t.id for t in techniques] == ["T1190", "T1078"]
 
 
+def test_mass_assignment_confirmed_maps_to_exploit_and_valid_accounts():
+    techniques = techniques_for("mass-assignment-privilege-escalation-confirmed")
+    assert [t.id for t in techniques] == ["T1190", "T1078"]
+
+
+def test_mass_assignment_heuristic_maps_to_exploit_only():
+    techniques = techniques_for("mass-assignment-field-accepted")
+    assert [t.id for t in techniques] == ["T1190"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []
