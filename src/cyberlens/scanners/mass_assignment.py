@@ -247,7 +247,7 @@ class MassAssignmentScanner(BaseScanner):
                 escalation_url = await self._prove_escalation(ctx, browser, email, password)
 
             if escalation_url:
-                return self._confirmed_finding(candidate, email, escalation_url), None
+                return self._confirmed_finding(candidate, email, password, escalation_url), None
             if echoed_field:
                 return self._heuristic_finding(candidate, email, echoed_field), None
 
@@ -340,9 +340,86 @@ class MassAssignmentScanner(BaseScanner):
 
         return None
 
-    def _confirmed_finding(self, candidate, email: str | None, escalation_url: str) -> Finding:
+    async def verify(self, ctx: ScanContext, finding: Finding) -> None:
+        """Re-logs in with the already-created account's own credentials (never
+        registering a second one — this tool creates at most one real account for
+        this check, verification included) and re-checks the same admin endpoint.
+        The heuristic (response-echo) finding is deliberately left unverified: it
+        would require a second registration to re-probe, which this tool won't do."""
+        info = finding.verify_context
+        if not info or "email" not in info:
+            return
+
+        login_candidate = next((f for f in ctx.discovered_forms if looks_like_login_form(f)), None)
+        if login_candidate is None:
+            finding.verification_status = "error"
+            finding.verification_note = "No login form is available for a re-probe."
+            return
+
+        try:
+            async with async_playwright() as pw:
+                try:
+                    browser = await pw.chromium.launch(headless=True)
+                except Exception as exc:
+                    finding.verification_status = "error"
+                    finding.verification_note = f"No Playwright browser could be launched: {exc}"
+                    return
+                try:
+                    result = await login_with_browser(
+                        browser, login_candidate, info["email"], info["password"]
+                    )
+                finally:
+                    await browser.close()
+        except Exception as exc:
+            finding.verification_status = "error"
+            finding.verification_note = f"Re-probe raised an unexpected error: {exc!r}"
+            return
+
+        if result is None:
+            finding.verification_status = "not_reproduced"
+            finding.verification_note = (
+                "Could not log in again with the same account's credentials on an "
+                "independent re-probe."
+            )
+            return
+
+        cookie_header = "; ".join(f"{c['name']}={c['value']}" for c in result.cookies if "name" in c)
+        headers = {}
+        if result.bearer_token:
+            headers["Authorization"] = f"Bearer {result.bearer_token}"
+        if cookie_header:
+            headers["Cookie"] = cookie_header
+
+        async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS, follow_redirects=True) as client:
+            try:
+                anon_response = await client.get(info["escalation_url"])
+                account_response = await client.get(info["escalation_url"], headers=headers)
+            except httpx.HTTPError as exc:
+                finding.verification_status = "error"
+                finding.verification_note = f"Re-probe request failed: {exc!r}"
+                return
+
+        if not looks_like_real_access(anon_response) and looks_like_real_access(account_response):
+            finding.verification_status = "reproduced"
+            finding.verification_note = (
+                "Logged in again with the same account and reached the same admin "
+                "endpoint on an independent re-probe."
+            )
+        else:
+            finding.verification_status = "not_reproduced"
+            finding.verification_note = (
+                "The anonymous-denied/account-granted pattern did NOT reproduce on a "
+                "second, independent probe — access control may have changed, or this "
+                "was a transient result. Still shown below for manual review, not "
+                "dropped automatically."
+            )
+
+    def _confirmed_finding(
+        self, candidate, email: str | None, password: str | None, escalation_url: str
+    ) -> Finding:
         score = 9.8
         return Finding(
+            verify_context={"email": email, "password": password, "escalation_url": escalation_url},
             id="mass-assignment-privilege-escalation-confirmed",
             title="Mass Assignment Grants Real Admin Access at Registration (Confirmed)",
             severity=severity_from_score(score),

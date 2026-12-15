@@ -6,7 +6,7 @@ real Playwright install and is exercised manually end-to-end instead.
 
 import json
 
-from cyberlens.core.models import DiscoveredForm, FormField
+from cyberlens.core.models import DiscoveredForm, Finding, FormField, Severity
 from cyberlens.scanners.mass_assignment import MassAssignmentScanner, _inject_elevation_fields
 from tests.conftest import make_ctx
 
@@ -65,3 +65,36 @@ def test_inject_elevation_fields_into_form_encoded_body():
 
 def test_inject_elevation_fields_none_on_invalid_json():
     assert _inject_elevation_fields("not json", "application/json") is None
+
+
+async def test_verify_noop_without_verify_context(http_client):
+    ctx = make_ctx("https://target.test/", http_client)
+    finding = Finding(
+        id="mass-assignment-field-accepted",
+        title="Registration Accepts Privilege-Looking Fields (Needs Manual Verification)",
+        severity=Severity.MEDIUM,
+        description="...",
+    )
+
+    await MassAssignmentScanner().verify(ctx, finding)
+
+    assert finding.verification_status is None
+
+
+async def test_verify_errors_when_no_login_form_available(http_client):
+    ctx = make_ctx("https://target.test/", http_client)
+    finding = Finding(
+        id="mass-assignment-privilege-escalation-confirmed",
+        title="Mass Assignment Grants Real Admin Access at Registration (Confirmed)",
+        severity=Severity.CRITICAL,
+        description="...",
+        verify_context={
+            "email": "cyberlens-test-abc@example.com",
+            "password": "CyberLens-Test-9f3a!",
+            "escalation_url": "https://target.test/console",
+        },
+    )
+
+    await MassAssignmentScanner().verify(ctx, finding)
+
+    assert finding.verification_status == "error"
