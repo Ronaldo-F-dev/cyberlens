@@ -45,6 +45,7 @@ from cyberlens.scanners.lfi import LFIScanner
 from cyberlens.scanners.mass_assignment import MassAssignmentScanner
 from cyberlens.scanners.nosql_injection import NoSQLInjectionScanner
 from cyberlens.scanners.open_redirect import OpenRedirectScanner
+from cyberlens.scanners.origin_ip_discovery import OriginIPDiscoveryScanner
 from cyberlens.scanners.param_fuzzing import ParamFuzzingScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
@@ -56,6 +57,7 @@ from cyberlens.scanners.ssti import SSTIScanner
 from cyberlens.scanners.storage import StorageScanner
 from cyberlens.scanners.subdomain_takeover import SubdomainTakeoverScanner
 from cyberlens.scanners.tls import TLSScanner
+from cyberlens.scanners.vhost_discovery import VhostDiscoveryScanner
 from cyberlens.scanners.waf import WAFScanner
 from cyberlens.scanners.websocket import WebSocketScanner
 from cyberlens.scanners.xss import XSSScanner
@@ -81,6 +83,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "deserialization": DeserializationScanner,
     "email_security": EmailSecurityScanner,
     "waf": WAFScanner,
+    "vhost_discovery": VhostDiscoveryScanner,
     "infra_exposure": InfraExposureScanner,
     "ssti": SSTIScanner,
     "command_injection": CommandInjectionScanner,
@@ -99,6 +102,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "ssrf": SSRFScanner,
     "lfi": LFIScanner,
     "open_redirect": OpenRedirectScanner,
+    "origin_ip_discovery": OriginIPDiscoveryScanner,
     "host_header_injection": HostHeaderInjectionScanner,
     "crlf_injection": CRLFInjectionScanner,
     "subdomain_takeover": SubdomainTakeoverScanner,
@@ -118,13 +122,14 @@ _STAGES: tuple[tuple[str, ...], ...] = (
         "clickjacking",
         "email_security",
         "waf",
+        "vhost_discovery",
         "infra_exposure",
         "dns_hardening",
         "host_header_injection",
         "cache_poisoning",
         "subdomain_takeover",
     ),
-    ("discovery", "crawler"),
+    ("discovery", "crawler", "origin_ip_discovery"),
     (
         "jwt",
         "secrets",

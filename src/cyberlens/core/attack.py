@@ -76,6 +76,9 @@ _TECHNIQUES: dict[str, AttackTechnique] = {
             "T1590.002", "Gather Victim Network Information: DNS", "TA0043", "Reconnaissance"
         ),
         AttackTechnique(
+            "T1590.005", "Gather Victim Network Information: IP Addresses", "TA0043", "Reconnaissance"
+        ),
+        AttackTechnique(
             "T1584.001", "Compromise Infrastructure: Domains", "TA0042", "Resource Development"
         ),
         AttackTechnique(
@@ -111,6 +114,8 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("cache-poisoning-unkeyed-x-forwarded-host", ("T1190",)),
     ("subdomain-takeover-", ("T1584.001",)),
     ("ssrf-cloud-metadata-", ("T1190", "T1552.005")),
+    ("vhost-discovery-", ("T1590.005",)),
+    ("origin-ip-exposed-", ("T1190", "T1590.005")),
     # Access control
     ("idor-sequential-id-", ("T1190", "T1213")),
     ("broken-access-control-missing-auth-", ("T1190", "T1213")),

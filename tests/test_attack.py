@@ -62,6 +62,16 @@ def test_api_version_bola_maps_to_exploit_only():
     assert [t.id for t in techniques] == ["T1190"]
 
 
+def test_vhost_discovery_maps_to_network_recon():
+    techniques = techniques_for("vhost-discovery-dev-target-test")
+    assert [t.id for t in techniques] == ["T1590.005"]
+
+
+def test_origin_ip_exposed_maps_to_exploit_and_network_recon():
+    techniques = techniques_for("origin-ip-exposed-203-0-113-10")
+    assert [t.id for t in techniques] == ["T1190", "T1590.005"]
+
+
 def test_unmapped_finding_id_returns_empty_list():
     assert techniques_for("csrf-missing-token-abc123") == []
     assert techniques_for("totally-unknown-prefix-xyz") == []
