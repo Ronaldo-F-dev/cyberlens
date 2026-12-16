@@ -47,6 +47,7 @@ from cyberlens.scanners.nosql_injection import NoSQLInjectionScanner
 from cyberlens.scanners.open_redirect import OpenRedirectScanner
 from cyberlens.scanners.origin_ip_discovery import OriginIPDiscoveryScanner
 from cyberlens.scanners.param_fuzzing import ParamFuzzingScanner
+from cyberlens.scanners.phone_pii_exposure import PhonePIIExposureScanner
 from cyberlens.scanners.recon import ReconScanner
 from cyberlens.scanners.secrets import SecretsScanner
 from cyberlens.scanners.sqli import SQLiScanner
@@ -71,6 +72,7 @@ ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "crawler": CrawlerScanner,
     "jwt": JWTAuthScanner,
     "secrets": SecretsScanner,
+    "phone_pii_exposure": PhonePIIExposureScanner,
     "websocket": WebSocketScanner,
     "storage": StorageScanner,
     "clickjacking": ClickjackingScanner,
@@ -133,6 +135,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
     (
         "jwt",
         "secrets",
+        "phone_pii_exposure",
         "websocket",
         "xss",
         "dom_xss",

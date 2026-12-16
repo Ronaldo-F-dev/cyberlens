@@ -102,6 +102,8 @@ def generate_poc(finding: Finding) -> str | None:
         )
     if finding.id.startswith("discovery-exposed-"):
         return _anon_only_poc(finding, context["url"])
+    if finding.id == "phone-pii-exposure-confirmed":
+        return _anon_only_poc(finding, context["url"])
     if finding.id.startswith("vhost-discovery-"):
         return _vhost_poc(
             finding,

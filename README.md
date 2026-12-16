@@ -385,8 +385,9 @@ authz bypass, API version-downgrade BOLA, file upload RCE, IDOR's
 missing-authentication case, SQLi authentication bypass (a raw form POST), mass
 assignment's confirmed privilege escalation (logs in with the account CyberLens
 already created during the scan — never registers a second one), `discovery`'s exposed
-sensitive paths (Actuator, backup files, ...), hidden vhost discovery, and origin-IP
-exposure (these last two speak raw HTTP/1.1 over a `socket`/`ssl`-wrapped connection,
+sensitive paths (Actuator, backup files, ...), `phone_pii_exposure`'s confirmed leak,
+hidden vhost discovery, and origin-IP exposure (these last two speak raw HTTP/1.1 over
+a `socket`/`ssl`-wrapped connection,
 the same technique `core/vhost_probe.py` itself uses, since no stdlib HTTP client lets
 you pick a Host header and TLS SNI independently of each other). It shows up under
 each covered finding in the PDF/HTML/Markdown report and as `poc_script` in the JSON
@@ -418,6 +419,7 @@ use a real browser.
 | `dns_hardening` | DNSSEC presence (DNSKEY record), AXFR zone-transfer exposure against each nameserver, common-subdomain enumeration |
 | `jwt` | JWT `alg:none` / weak-secret acceptance, auth-endpoint rate-limit probing. When either weakness is confirmed, also **forges a token with admin-level claims from it and tests it against admin/management endpoints** — if one grants access anonymously denied, that's a separate, higher-severity finding with concrete before/after proof, not just a forgeable signature |
 | `secrets` | Known secret patterns (Stripe/AWS/Google/GitHub/Firebase/Slack) leaked in responses, stack traces, internal route leakage in error messages |
+| `phone_pii_exposure` | Phone-number PII exposure: checks JSON API responses (captured backend calls plus crawled pages) for **two or more** distinct phone numbers under an obviously phone-shaped key (`phone`, `mobile`, `telephone`, `contactNumber`, ...) — a list of customer/user records leaking, not a single published support number (a normal "Contact Us" page is never flagged). Values shown in the report are masked, never the raw number |
 | `websocket` | Socket.IO handshake without auth, CORS wildcard, client-script version disclosure |
 | `storage` | localStorage/sessionStorage holding tokens or secrets, session cookies readable via `document.cookie`, mixed content — requires Playwright |
 | `crawler` | Renders each page in a real (headless Chromium) browser (waiting for network to settle, plus a fixed short delay for pure-JS-timer-driven UI changes) and follows same-origin links (25 pages max, depth 3) to discover real pages and forms, like a human clicking through the site — sees JavaScript-rendered content too (React/Vue SPAs), including forms with no `<form>` tag and fields with no `name` attribute at all (id/placeholder/aria-label used instead, marked `inferred` — see the report's Discovered Forms table); also observes real XHR/fetch GET requests each page makes, feeding `idor`; re-crawls automatically after a successful `--auth-username` login, so pages/forms gated behind authentication are discovered too; feeds `xss`/`sri`/`account_creation`/`idor` and the endpoint-based scanners instead of relying only on a fixed path list |

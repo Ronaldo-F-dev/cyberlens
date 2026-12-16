@@ -62,6 +62,11 @@ def test_api_version_bola_maps_to_exploit_only():
     assert [t.id for t in techniques] == ["T1190"]
 
 
+def test_phone_pii_exposure_maps_to_data_collection():
+    techniques = techniques_for("phone-pii-exposure-confirmed")
+    assert [t.id for t in techniques] == ["T1213"]
+
+
 def test_vhost_discovery_maps_to_network_recon():
     techniques = techniques_for("vhost-discovery-dev-target-test")
     assert [t.id for t in techniques] == ["T1590.005"]

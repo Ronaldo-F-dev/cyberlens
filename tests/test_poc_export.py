@@ -165,6 +165,19 @@ def test_discovery_exposed_poc_compiles_and_embeds_url():
     assert "https://t.test/actuator/heapdump" in script
 
 
+def test_phone_pii_exposure_poc_compiles_and_embeds_url():
+    finding = _finding(
+        "phone-pii-exposure-confirmed",
+        poc_context={"url": "https://t.test/api/users"},
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "https://t.test/api/users" in script
+
+
 def test_vhost_discovery_poc_compiles_and_embeds_candidate_host():
     finding = _finding(
         "vhost-discovery-dev-t-test",

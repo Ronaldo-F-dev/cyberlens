@@ -139,6 +139,7 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("websocket-client-script-version-disclosure", ("T1592.002",)),
     # Information exposure — split between "leaks something usable as a credential /
     # source" (T1552.001) and "just tells an attacker what the stack is" (T1592.002)
+    ("phone-pii-exposure-confirmed", ("T1213",)),
     ("secrets-leak-", ("T1552.001",)),
     ("local-secrets-", ("T1552.001",)),
     ("secrets-stack-trace-disclosure", ("T1592.002",)),
