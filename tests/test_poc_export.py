@@ -152,6 +152,48 @@ def test_mass_assignment_poc_compiles_and_never_reregisters():
     assert "never registers a new one" in script
 
 
+def test_discovery_exposed_poc_compiles_and_embeds_url():
+    finding = _finding(
+        "discovery-exposed-actuator-heapdump",
+        poc_context={"url": "https://t.test/actuator/heapdump"},
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "https://t.test/actuator/heapdump" in script
+
+
+def test_vhost_discovery_poc_compiles_and_embeds_candidate_host():
+    finding = _finding(
+        "vhost-discovery-dev-t-test",
+        poc_context={"ip": "203.0.113.10", "port": 443, "scheme": "https", "candidate_host": "dev.t.test"},
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "203.0.113.10" in script
+    assert "dev.t.test" in script
+    assert "ssl.SSLContext" in script
+
+
+def test_origin_ip_exposed_poc_compiles_and_embeds_candidate_ip():
+    finding = _finding(
+        "origin-ip-exposed-203-0-113-10",
+        poc_context={"candidate_ip": "203.0.113.10", "hostname": "t.test", "port": 443, "scheme": "https"},
+    )
+
+    script = generate_poc(finding)
+
+    assert script is not None
+    compile(script, "<poc>", "exec")
+    assert "203.0.113.10" in script
+    assert "t.test" in script
+
+
 def test_untrusted_values_are_safely_escaped_not_injected():
     # A URL containing a quote and executable-looking text must end up as an inert
     # repr()'d string literal, never as unescaped code the generated script would run.

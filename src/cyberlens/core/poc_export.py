@@ -32,6 +32,14 @@ repeats a side-effecting action the scan already performed once:
 `mass_assignment`'s PoC logs in with the account CyberLens already
 created during the scan — it never registers a second one.
 
+`vhost_discovery` and `origin_ip_discovery`'s findings aren't a plain
+HTTP exchange `urllib` can replay — their whole proof is a specific IP
+contacted with a Host header (and TLS SNI) that doesn't match it, which
+no stdlib HTTP client lets you choose independently of each other. Their
+PoC scripts speak raw HTTP/1.1 over a `socket`/`ssl`-wrapped connection
+instead — the exact same technique `core/vhost_probe.py` itself uses,
+just inlined so the script needs nothing beyond the standard library.
+
 Every value taken from the scan (URLs, headers, a GraphQL query) is
 embedded via `repr()`, never raw string interpolation — it originates
 from the target, so it's untrusted, and `repr()` is what keeps it a
@@ -91,6 +99,24 @@ def generate_poc(finding: Finding) -> str | None:
             context["email"],
             context["password"],
             context["escalation_url"],
+        )
+    if finding.id.startswith("discovery-exposed-"):
+        return _anon_only_poc(finding, context["url"])
+    if finding.id.startswith("vhost-discovery-"):
+        return _vhost_poc(
+            finding,
+            context["ip"],
+            context["port"],
+            context["scheme"],
+            context["candidate_host"],
+        )
+    if finding.id.startswith("origin-ip-exposed-"):
+        return _origin_ip_poc(
+            finding,
+            context["candidate_ip"],
+            context["hostname"],
+            context["port"],
+            context["scheme"],
         )
     return None
 
@@ -285,6 +311,82 @@ def main():
 
     print()
     print({note!r})
+
+
+if __name__ == "__main__":
+    main()
+"""
+    )
+
+
+def _raw_socket_fetch_snippet() -> str:
+    return '''
+def fetch_raw(label, ip, port, scheme, host_header, path="/"):
+    sock = socket.create_connection((ip, port), timeout=10)
+    try:
+        if scheme == "https":
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            sock = context.wrap_socket(sock, server_hostname=host_header)
+        request = (
+            f"GET {path} HTTP/1.1\\r\\n"
+            f"Host: {host_header}\\r\\n"
+            "Connection: close\\r\\n"
+            "User-Agent: CyberLens-PoC\\r\\n"
+            "\\r\\n"
+        ).encode()
+        sock.sendall(request)
+        response = b""
+        while len(response) < 65536:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            response += chunk
+    finally:
+        sock.close()
+    print(f"[{label}] Host/SNI = {host_header!r} ->")
+    print(response.decode(errors="replace")[:600])
+    return response
+'''
+
+
+def _vhost_poc(finding: Finding, ip: str, port: int, scheme: str, candidate_host: str) -> str:
+    return (
+        _script_header(finding)
+        + "\nimport socket\nimport ssl\n"
+        + _raw_socket_fetch_snippet()
+        + f"""
+IP = {ip!r}
+PORT = {port!r}
+SCHEME = {scheme!r}
+CANDIDATE_HOST = {candidate_host!r}
+
+
+def main():
+    fetch_raw("candidate hidden vhost", IP, PORT, SCHEME, CANDIDATE_HOST)
+
+
+if __name__ == "__main__":
+    main()
+"""
+    )
+
+
+def _origin_ip_poc(finding: Finding, candidate_ip: str, hostname: str, port: int, scheme: str) -> str:
+    return (
+        _script_header(finding)
+        + "\nimport socket\nimport ssl\n"
+        + _raw_socket_fetch_snippet()
+        + f"""
+CANDIDATE_IP = {candidate_ip!r}
+HOSTNAME = {hostname!r}
+PORT = {port!r}
+SCHEME = {scheme!r}
+
+
+def main():
+    fetch_raw("origin IP, bypassing the WAF/CDN", CANDIDATE_IP, PORT, SCHEME, HOSTNAME)
 
 
 if __name__ == "__main__":

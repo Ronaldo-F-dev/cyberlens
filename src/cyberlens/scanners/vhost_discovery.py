@@ -86,7 +86,7 @@ class VhostDiscoveryScanner(BaseScanner):
             if not _looks_like_distinct_vhost(status, body, bogus_body):
                 continue
             found += 1
-            output.findings.append(self._finding(ip, candidate_host, status, body))
+            output.findings.append(self._finding(ip, port, scheme, candidate_host, status, body))
 
         if not found:
             output.passed_controls.append(
@@ -100,7 +100,9 @@ class VhostDiscoveryScanner(BaseScanner):
             )
         return output
 
-    def _finding(self, ip: str, candidate_host: str, status: int, body: str) -> Finding:
+    def _finding(
+        self, ip: str, port: int, scheme: str, candidate_host: str, status: int, body: str
+    ) -> Finding:
         score = 5.3
         snippet = extract_html_snippet(body)
         evidence = (
@@ -129,6 +131,7 @@ class VhostDiscoveryScanner(BaseScanner):
             "public internet at all (bind them to an internal network/VPN only), rather than "
             "relying on the hostname being unpublished as the only protection.",
             affected_endpoint=f"{ip} (Host: {candidate_host})",
+            poc_context={"ip": ip, "port": port, "scheme": scheme, "candidate_host": candidate_host},
         )
 
 

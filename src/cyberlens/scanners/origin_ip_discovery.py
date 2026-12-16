@@ -99,7 +99,9 @@ class OriginIPDiscoveryScanner(BaseScanner):
 
             status, body = await fetch_with_host_override(candidate_ip, port, scheme, hostname)
             if status == 200 and len(body) >= _MIN_BODY_BYTES and _looks_same_site(body, real_body):
-                output.findings.append(self._finding(hostname, candidate_ip, candidate_host))
+                output.findings.append(
+                    self._finding(hostname, candidate_ip, candidate_host, port, scheme)
+                )
 
         if not output.findings:
             output.passed_controls.append(
@@ -113,7 +115,9 @@ class OriginIPDiscoveryScanner(BaseScanner):
             )
         return output
 
-    def _finding(self, hostname: str, candidate_ip: str, candidate_host: str) -> Finding:
+    def _finding(
+        self, hostname: str, candidate_ip: str, candidate_host: str, port: int, scheme: str
+    ) -> Finding:
         score = 8.1
         return Finding(
             id=f"origin-ip-exposed-{candidate_ip.replace('.', '-')}",
@@ -136,6 +140,12 @@ class OriginIPDiscoveryScanner(BaseScanner):
             "from the CDN/WAF's own published IP ranges, and avoid leaving infrastructure "
             "subdomains pointing directly at the origin.",
             affected_endpoint=f"{candidate_ip} (Host: {hostname})",
+            poc_context={
+                "candidate_ip": candidate_ip,
+                "hostname": hostname,
+                "port": port,
+                "scheme": scheme,
+            },
         )
 
 

@@ -95,6 +95,7 @@ class DiscoveryScanner(BaseScanner):
                         remediation=f"Restrict or remove public access to {path} in production "
                         "(auth wall, IP allow-list, or delete the route entirely).",
                         affected_endpoint=url,
+                        poc_context={"url": url},
                     )
                 )
 

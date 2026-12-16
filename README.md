@@ -377,13 +377,18 @@ an agent that decides what to do with a finding once it exists.
 ### Standalone PoC export
 
 A set of Confirmed findings get a `poc_script` attached: a single-file, dependency-free
-Python script (standard library only — `urllib`, `http.cookiejar`) that replays the
-exact request(s) that produced the finding, so anyone can re-verify it without
-installing CyberLens. Covered: JWT privilege escalation, BFLA's anonymous-access case,
-GraphQL field-level authz bypass, API version-downgrade BOLA, file upload RCE, IDOR's
-missing-authentication case, SQLi authentication bypass (a raw form POST), and mass
+Python script (standard library only — `urllib`, `http.cookiejar`, or for the two
+IP/Host-based checks below, `socket`/`ssl` directly) that replays the exact request(s)
+that produced the finding, so anyone can re-verify it without installing CyberLens.
+Covered: JWT privilege escalation, BFLA's anonymous-access case, GraphQL field-level
+authz bypass, API version-downgrade BOLA, file upload RCE, IDOR's
+missing-authentication case, SQLi authentication bypass (a raw form POST), mass
 assignment's confirmed privilege escalation (logs in with the account CyberLens
-already created during the scan — never registers a second one). It shows up under
+already created during the scan — never registers a second one), `discovery`'s exposed
+sensitive paths (Actuator, backup files, ...), hidden vhost discovery, and origin-IP
+exposure (these last two speak raw HTTP/1.1 over a `socket`/`ssl`-wrapped connection,
+the same technique `core/vhost_probe.py` itself uses, since no stdlib HTTP client lets
+you pick a Host header and TLS SNI independently of each other). It shows up under
 each covered finding in the PDF/HTML/Markdown report and as `poc_script` in the JSON
 output. Every value taken from the scan (URLs, headers, a GraphQL query, form field
 names) is embedded via Python's `repr()`, never raw interpolation, since it originates
