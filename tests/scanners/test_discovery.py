@@ -195,3 +195,51 @@ async def test_lockfile_exposure_flagged(http_client):
     output = await DiscoveryScanner().run(ctx)
 
     assert any(f.id == "discovery-exposed-package-lock.json" for f in output.findings)
+
+
+@respx.mock
+async def test_actuator_env_exposure_flagged(http_client):
+    respx.get("https://target.test/actuator/env").mock(
+        return_value=Response(200, text='{"activeProfiles": ["prod"], "propertySources": []}')
+    )
+    respx.get(url__regex=r"https://target\.test/(?!actuator/env$).*").mock(return_value=Response(404))
+    respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await DiscoveryScanner().run(ctx)
+
+    assert any(f.id == "discovery-exposed-actuator-env" for f in output.findings)
+
+
+@respx.mock
+async def test_actuator_heapdump_exposure_flagged(http_client):
+    respx.get("https://target.test/actuator/heapdump").mock(
+        return_value=Response(200, content=b"JAVA PROFILE 1.0.2" + b"\x00" * 100)
+    )
+    respx.get(url__regex=r"https://target\.test/(?!actuator/heapdump$).*").mock(return_value=Response(404))
+    respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await DiscoveryScanner().run(ctx)
+
+    assert any(f.id == "discovery-exposed-actuator-heapdump" for f in output.findings)
+
+
+@respx.mock
+async def test_database_backup_file_exposure_flagged(http_client):
+    respx.get("https://target.test/backup.sql").mock(
+        return_value=Response(200, text="-- MySQL dump\nCREATE TABLE users (...);\nINSERT INTO users VALUES (...);")
+    )
+    respx.get(url__regex=r"https://target\.test/(?!backup\.sql$).*").mock(return_value=Response(404))
+    respx.post(url__regex=r"https://target\.test/.*").mock(return_value=Response(404))
+    respx.request("TRACE", "https://target.test/").mock(return_value=Response(405))
+    _mock_options()
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await DiscoveryScanner().run(ctx)
+
+    assert any(f.id == "discovery-exposed-backup.sql" for f in output.findings)

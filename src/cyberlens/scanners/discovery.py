@@ -48,6 +48,15 @@ _SENSITIVE_PATHS: list[tuple[str, float, str, str, tuple[str, ...] | None]] = [
     ("/static/", 4.3, "Directory Listing Enabled", "Directory listing is enabled, exposing the contents of a directory.", ("index of /", "directory listing for", "parent directory")),
     ("/backup/", 4.3, "Directory Listing Enabled", "Directory listing is enabled, exposing the contents of a directory.", ("index of /", "directory listing for", "parent directory")),
     ("/files/", 4.3, "Directory Listing Enabled", "Directory listing is enabled, exposing the contents of a directory.", ("index of /", "directory listing for", "parent directory")),
+    ("/actuator", 5.3, "Spring Boot Actuator Exposed", "The Spring Boot Actuator endpoint list is publicly reachable, revealing which management endpoints are enabled.", ("_links",)),
+    ("/actuator/env", 8.2, "Spring Boot Actuator Environment Exposed", "The Spring Boot Actuator /env endpoint is publicly reachable, potentially leaking environment variables and configuration secrets.", ("propertysources", "activeprofiles")),
+    ("/actuator/heapdump", 9.8, "Spring Boot Actuator Heap Dump Exposed", "The Spring Boot Actuator /heapdump endpoint is publicly reachable, allowing a full JVM memory dump download that commonly contains live credentials, session tokens, and other in-memory secrets.", None),
+    ("/actuator/beans", 4.3, "Spring Boot Actuator Beans Exposed", "The Spring Boot Actuator /beans endpoint is publicly reachable, revealing the application's internal bean/component structure.", ("beans",)),
+    ("/backup.sql", 9.1, "Database Backup File Exposed", "A database backup file is publicly reachable, likely exposing the full contents of the database.", None),
+    ("/db.sql", 9.1, "Database Backup File Exposed", "A database backup file is publicly reachable, likely exposing the full contents of the database.", None),
+    ("/backup.zip", 8.6, "Site Backup Archive Exposed", "A backup archive is publicly reachable, potentially exposing full source code and configuration.", None),
+    ("/www.zip", 8.6, "Site Backup Archive Exposed", "A backup archive is publicly reachable, potentially exposing full source code and configuration.", None),
+    ("/backup.tar.gz", 8.6, "Site Backup Archive Exposed", "A backup archive is publicly reachable, potentially exposing full source code and configuration.", None),
 ]
 
 _OPENAPI_PATHS = ("/openapi.json", "/swagger.json", "/swagger/v1/swagger.json", "/api-docs")
