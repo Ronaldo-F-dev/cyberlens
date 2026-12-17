@@ -54,6 +54,47 @@ _MISSING_HTTPONLY_ID = "storage-cookie-readable-via-js"
 _SSRF_CLOUD_METADATA_PREFIX = "ssrf-cloud-metadata-"
 _SECRETS_LEAK_PREFIX = "secrets-leak-"
 
+# The classic request patterns a WAF/CDN's managed rule set exists
+# specifically to catch: injection payloads (SQL/command/template/LDAP/NoSQL/
+# XML), reflected script content, a known SSRF path to cloud metadata, and
+# well-known sensitive paths many CDN configs block by default (dotfiles,
+# backup archives, Spring Boot Actuator management endpoints). If the origin
+# IP is directly reachable, every one of these already-confirmed findings is
+# proven exploitable with zero WAF filtering in the way — the WAF isn't real
+# protection against them, only against requests that happen to go through it.
+_WAF_TARGETED_PREFIXES = (
+    "sqli-error-based-",
+    "sqli-union-based-",
+    "sqli-boolean-blind-",
+    "sqli-auth-bypass-confirmed-",
+    "xss-reflected-",
+    "dom-xss-confirmed-",
+    "command-injection-confirmed-",
+    "ssti-confirmed-",
+    "lfi-confirmed-",
+    "xxe-confirmed-",
+    "nosql-error-based-",
+    "nosql-boolean-blind-",
+    "ldap-injection-",
+    "ssrf-cloud-metadata-",
+)
+_WAF_TARGETED_EXACT_IDS = frozenset(
+    {
+        "deserialization-signature-detected",
+        "discovery-exposed-.env",
+        "discovery-exposed-.git-config",
+        "discovery-exposed-actuator-env",
+        "discovery-exposed-actuator-heapdump",
+        "discovery-exposed-backup.sql",
+        "discovery-exposed-db.sql",
+        "discovery-exposed-backup.zip",
+        "discovery-exposed-www.zip",
+        "discovery-exposed-backup.tar.gz",
+    }
+)
+_ORIGIN_IP_EXPOSED_PREFIX = "origin-ip-exposed-"
+_VHOST_DISCOVERY_PREFIX = "vhost-discovery-"
+
 
 def correlate_findings(findings: list[Finding]) -> list[AttackPath]:
     paths: list[AttackPath] = []
@@ -105,6 +146,47 @@ def correlate_findings(findings: list[Finding]) -> list[AttackPath]:
                 "further access.",
                 severity=Severity.CRITICAL,
                 finding_ids=[f.id for f in ssrf_metadata] + [f.id for f in leaked_secrets],
+            )
+        )
+
+    origin_exposed = [f for f in findings if f.id.startswith(_ORIGIN_IP_EXPOSED_PREFIX)]
+    waf_targeted = [
+        f
+        for f in findings
+        if f.id.startswith(_WAF_TARGETED_PREFIXES) or f.id in _WAF_TARGETED_EXACT_IDS
+    ]
+    if origin_exposed and waf_targeted:
+        titles = ", ".join(sorted({f.title for f in waf_targeted}))
+        paths.append(
+            AttackPath(
+                title="WAF/CDN protection is bypassable, exposing every injection finding directly",
+                description=f"The origin server is directly reachable at {len(origin_exposed)} "
+                f"IP(es) found behind the WAF/CDN in front of it, and {len(waf_targeted)} "
+                f"separate finding(s) rely on exactly the kind of request pattern a WAF/CDN "
+                f"typically filters: {titles}. Sending these requests straight to the origin "
+                "IP (with the original Host header) skips any WAF/CDN filtering entirely — "
+                "the WAF is not real protection against these findings, only against traffic "
+                "that happens to route through it.",
+                severity=Severity.CRITICAL,
+                finding_ids=[f.id for f in origin_exposed] + [f.id for f in waf_targeted],
+            )
+        )
+
+    vhost_findings = [f for f in findings if f.id.startswith(_VHOST_DISCOVERY_PREFIX)]
+    if origin_exposed and vhost_findings:
+        hosts = ", ".join(sorted({f.affected_endpoint or f.title for f in vhost_findings}))
+        paths.append(
+            AttackPath(
+                title="Hidden environments are reachable directly at the origin",
+                description=f"{len(vhost_findings)} hidden/non-production virtual host(s) "
+                f"were discovered via Host-header probing ({hosts}), and the origin server "
+                "behind the WAF/CDN is directly reachable. Whatever network-level "
+                "restriction was assumed to gate access to these hidden environments (a "
+                "reverse-proxy routing rule, a CDN-only DNS record) does not apply once a "
+                "request goes straight to the origin IP with the discovered Host header — "
+                "the hidden environment is exactly as reachable as the production one.",
+                severity=Severity.HIGH,
+                finding_ids=[f.id for f in origin_exposed] + [f.id for f in vhost_findings],
             )
         )
 

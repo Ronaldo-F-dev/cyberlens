@@ -79,3 +79,62 @@ def test_unrelated_findings_produce_no_attack_paths():
     paths = correlate_findings(findings)
 
     assert paths == []
+
+
+def test_origin_ip_exposed_and_waf_targeted_finding_correlate():
+    findings = [
+        _finding("origin-ip-exposed-203-0-113-10", "Origin IP Exposed"),
+        _finding("sqli-union-based-abc123", "SQLi (union-based)"),
+    ]
+
+    paths = correlate_findings(findings)
+
+    assert len(paths) == 1
+    assert "WAF/CDN protection is bypassable" in paths[0].title
+    assert paths[0].severity == Severity.CRITICAL
+    assert set(paths[0].finding_ids) == {"origin-ip-exposed-203-0-113-10", "sqli-union-based-abc123"}
+
+
+def test_origin_ip_exposed_and_sensitive_path_discovery_correlate():
+    findings = [
+        _finding("origin-ip-exposed-203-0-113-10"),
+        _finding("discovery-exposed-actuator-heapdump"),
+    ]
+
+    paths = correlate_findings(findings)
+
+    assert len(paths) == 1
+    assert "WAF/CDN protection is bypassable" in paths[0].title
+
+
+def test_origin_ip_exposed_without_waf_targeted_finding_does_not_correlate():
+    findings = [_finding("origin-ip-exposed-203-0-113-10")]
+
+    paths = correlate_findings(findings)
+
+    assert paths == []
+
+
+def test_origin_ip_exposed_and_vhost_discovery_correlate():
+    findings = [
+        _finding("origin-ip-exposed-203-0-113-10"),
+        _finding("vhost-discovery-staging-example-com"),
+    ]
+
+    paths = correlate_findings(findings)
+
+    assert len(paths) == 1
+    assert paths[0].title == "Hidden environments are reachable directly at the origin"
+    assert paths[0].severity == Severity.HIGH
+    assert set(paths[0].finding_ids) == {
+        "origin-ip-exposed-203-0-113-10",
+        "vhost-discovery-staging-example-com",
+    }
+
+
+def test_vhost_discovery_without_origin_ip_exposed_does_not_correlate():
+    findings = [_finding("vhost-discovery-staging-example-com")]
+
+    paths = correlate_findings(findings)
+
+    assert paths == []
