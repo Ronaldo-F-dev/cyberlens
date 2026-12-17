@@ -121,6 +121,7 @@ _BY_ID_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("broken-access-control-missing-auth-", ("T1190", "T1213")),
     ("bfla-", ("T1190",)),
     ("graphql-field-authz-bypass-", ("T1190", "T1213")),
+    ("graphql-unbounded-query-batching", ("T1110",)),
     ("deserialization-signature-detected", ("T1190",)),
     ("api-version-bola-confirmed", ("T1190",)),
     # Credentials / auth

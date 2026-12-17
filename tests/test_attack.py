@@ -56,6 +56,10 @@ def test_graphql_field_authz_bypass_maps_to_exploit_and_data_collection():
     assert [t.id for t in techniques] == ["T1190", "T1213"]
 
 
+def test_graphql_unbounded_query_batching_maps_to_brute_force():
+    assert [t.id for t in techniques_for("graphql-unbounded-query-batching")] == ["T1110"]
+
+
 def test_deserialization_signature_maps_to_exploit_only():
     techniques = techniques_for("deserialization-signature-detected")
     assert [t.id for t in techniques] == ["T1190"]
