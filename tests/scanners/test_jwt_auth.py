@@ -1,9 +1,18 @@
+import json
+
 import jwt
 import respx
+from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import Response
+from jwt.algorithms import RSAAlgorithm
 
 from cyberlens.scanners.jwt_auth import JWTAuthScanner
 from tests.conftest import make_ctx
+
+
+def _rsa_keypair():
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return private_key, private_key.public_key()
 
 
 @respx.mock
@@ -133,6 +142,104 @@ async def test_weak_secret_jwt_escalation_not_claimed_when_no_admin_endpoint_is_
     output = await JWTAuthScanner().run(ctx)
 
     assert not any(f.id.startswith("jwt-privilege-escalation-proven-") for f in output.findings)
+
+
+@respx.mock
+async def test_rs256_alg_confusion_flagged_when_jwks_exposes_matching_key(http_client):
+    private_key, public_key = _rsa_keypair()
+    token = jwt.encode({"sub": "user"}, key=private_key, algorithm="RS256")
+    jwk = json.loads(RSAAlgorithm.to_jwk(public_key))
+
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={token}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+    respx.get("https://target.test/.well-known/jwks.json").mock(
+        return_value=Response(200, json={"keys": [jwk]})
+    )
+    respx.get(url__regex=r"https://target\.test/(?!\.well-known/jwks\.json$).+").mock(
+        return_value=Response(404)
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    assert any(f.id == "jwt-rs256-alg-confusion-key-exposed" for f in output.findings)
+
+
+@respx.mock
+async def test_rs256_alg_confusion_escalation_proven_when_admin_endpoint_accepts_forged_token(http_client):
+    private_key, public_key = _rsa_keypair()
+    token = jwt.encode({"sub": "user"}, key=private_key, algorithm="RS256")
+    jwk = json.loads(RSAAlgorithm.to_jwk(public_key))
+
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={token}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+    respx.get("https://target.test/.well-known/jwks.json").mock(
+        return_value=Response(200, json={"keys": [jwk]})
+    )
+
+    def admin_side_effect(request):
+        if "session" in request.headers.get("cookie", ""):
+            return Response(200, text="<html><body>Admin dashboard</body></html>")
+        return Response(403, text="<html><body>Forbidden</body></html>")
+
+    respx.get("https://target.test/console").mock(side_effect=admin_side_effect)
+    respx.get(
+        url__regex=r"https://target\.test/(?!\.well-known/jwks\.json$)(?!console$).+"
+    ).mock(return_value=Response(404))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    assert any(f.id == "jwt-rs256-alg-confusion-key-exposed" for f in output.findings)
+    escalation = [f for f in output.findings if f.id.startswith("jwt-privilege-escalation-proven-")]
+    assert len(escalation) == 1
+
+
+@respx.mock
+async def test_rs256_without_reachable_jwks_passes(http_client):
+    private_key, _ = _rsa_keypair()
+    token = jwt.encode({"sub": "user"}, key=private_key, algorithm="RS256")
+
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={token}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+    respx.get(url__regex=r"https://target\.test/.+").mock(return_value=Response(404))
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    assert not any(f.id == "jwt-rs256-alg-confusion-key-exposed" for f in output.findings)
+    assert any(c.label == "JWT signing" for c in output.passed_controls)
+
+
+@respx.mock
+async def test_rs256_alg_confusion_not_flagged_when_jwks_has_multiple_keys_and_no_kid(http_client):
+    private_key, public_key = _rsa_keypair()
+    other_private_key, other_public_key = _rsa_keypair()
+    token = jwt.encode({"sub": "user"}, key=private_key, algorithm="RS256")
+    jwk = json.loads(RSAAlgorithm.to_jwk(public_key))
+    other_jwk = json.loads(RSAAlgorithm.to_jwk(other_public_key))
+
+    respx.get("https://target.test/").mock(
+        return_value=Response(200, headers=[("set-cookie", f"session={token}; Path=/")])
+    )
+    respx.post("https://target.test/api/v1/auth/login").mock(return_value=Response(401))
+    respx.get("https://target.test/.well-known/jwks.json").mock(
+        return_value=Response(200, json={"keys": [jwk, other_jwk]})
+    )
+    respx.get(url__regex=r"https://target\.test/(?!\.well-known/jwks\.json$).+").mock(
+        return_value=Response(404)
+    )
+
+    ctx = make_ctx("https://target.test/", http_client)
+    output = await JWTAuthScanner().run(ctx)
+
+    assert not any(f.id == "jwt-rs256-alg-confusion-key-exposed" for f in output.findings)
 
 
 @respx.mock

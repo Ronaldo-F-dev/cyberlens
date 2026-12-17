@@ -22,6 +22,10 @@ def test_jwt_privilege_escalation_maps_to_forgery_and_default_creds():
     assert [t.id for t in techniques] == ["T1606", "T1078"]
 
 
+def test_jwt_rs256_alg_confusion_maps_to_forge_web_credentials():
+    assert [t.id for t in techniques_for("jwt-rs256-alg-confusion-key-exposed")] == ["T1606"]
+
+
 def test_sqli_auth_bypass_maps_to_exploit_and_valid_accounts():
     techniques = techniques_for("sqli-auth-bypass-confirmed-abc123")
     assert [t.id for t in techniques] == ["T1190", "T1078"]
