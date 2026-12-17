@@ -27,6 +27,7 @@ from cyberlens.scanners.clickjacking import ClickjackingScanner
 from cyberlens.scanners.command_injection import CommandInjectionScanner
 from cyberlens.scanners.crawler import CrawlerScanner
 from cyberlens.scanners.crlf_injection import CRLFInjectionScanner
+from cyberlens.scanners.csp_policy import CSPPolicyScanner
 from cyberlens.scanners.csrf import CSRFScanner
 from cyberlens.scanners.deserialization import DeserializationScanner
 from cyberlens.scanners.discovery import DiscoveryScanner
@@ -68,6 +69,7 @@ from cyberlens.scanners.xxe import XXEScanner
 ALL_SCANNERS: dict[str, type[BaseScanner]] = {
     "recon": ReconScanner,
     "headers": HeadersScanner,
+    "csp_policy": CSPPolicyScanner,
     "tls": TLSScanner,
     "discovery": DiscoveryScanner,
     "crawler": CrawlerScanner,
@@ -121,6 +123,7 @@ _STAGES: tuple[tuple[str, ...], ...] = (
     (
         "recon",
         "headers",
+        "csp_policy",
         "tls",
         "storage",
         "clickjacking",
