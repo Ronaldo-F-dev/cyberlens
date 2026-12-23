@@ -198,7 +198,7 @@ async def _run_probes(
         return None
 
     if _looks_boolean_injectable(baseline, true_response, false_response):
-        union_finding = await _confirm_union_based(fetch, param_name, location, method)
+        union_finding = await _confirm_union_based(fetch, param_name, location, method, verify_context)
         if union_finding:
             return union_finding
         return _boolean_based_finding(param_name, location, method, verify_context)
@@ -223,7 +223,9 @@ async def _detect_union_column_count(fetch) -> int | None:
     return None
 
 
-async def _confirm_union_based(fetch, param_name: str, location: str, method: str) -> Finding | None:
+async def _confirm_union_based(
+    fetch, param_name: str, location: str, method: str, verify_context: dict
+) -> Finding | None:
     """Only called once the boolean-blind heuristic already flagged `param_name` — see
     this module's docstring for why the extra requests below are bounded to that case.
     Injects a unique marker literal into each column position of a UNION SELECT in turn
@@ -243,7 +245,10 @@ async def _confirm_union_based(fetch, param_name: str, location: str, method: st
         except httpx.HTTPError:
             continue
         if marker in response.text:
-            return _union_based_finding(param_name, location, method, column_count, position + 1, marker)
+            exploit_context = {**verify_context, "column_count": column_count, "position": position + 1}
+            return _union_based_finding(
+                param_name, location, method, column_count, position + 1, marker, exploit_context
+            )
 
     return None
 
@@ -300,11 +305,18 @@ def _error_based_finding(param_name: str, location: str, signature: str, method:
 
 
 def _union_based_finding(
-    param_name: str, location: str, method: str, column_count: int, position: int, marker: str
+    param_name: str,
+    location: str,
+    method: str,
+    column_count: int,
+    position: int,
+    marker: str,
+    exploit_context: dict,
 ) -> Finding:
     score = 9.8
     return Finding(
         id=f"sqli-union-based-{hashlib.sha1(f'{method}:{location}:{param_name}'.encode()).hexdigest()[:10]}",
+        exploit_context=exploit_context,
         title=f"SQL Injection (UNION-Based, Data Exfiltration Confirmed) in '{param_name}'",
         severity=severity_from_score(score),
         cvss_vector="AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",

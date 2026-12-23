@@ -238,6 +238,13 @@ async def test_boolean_based_sqli_upgraded_to_union_based_when_confirmable(http_
     assert "Needs Manual Verification" not in finding.title
     assert "3 column" in finding.evidence
     assert "column 2" in finding.evidence  # position reported 1-indexed in evidence
+    assert finding.exploit_context == {
+        "kind": "get",
+        "base_url": "https://target.test/product?id=1",
+        "param_name": "id",
+        "column_count": 3,
+        "position": 2,
+    }
 
 
 @respx.mock

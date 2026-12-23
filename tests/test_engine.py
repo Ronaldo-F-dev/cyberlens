@@ -394,3 +394,35 @@ async def test_on_progress_exception_does_not_abort_scan():
         )
 
     assert result.target == "https://target.test/"
+
+
+@respx.mock
+async def test_run_scan_runs_exploitation_when_offensive_enabled(monkeypatch):
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    async def fake_exploit_findings(findings, ctx):
+        for finding in findings:
+            finding.exploitation_proof = "fake proof"
+
+    monkeypatch.setattr(engine_module, "exploit_findings", fake_exploit_findings)
+
+    result = await run_scan("https://target.test/", modules=["headers"], timeout=5, offensive=True)
+
+    assert result.findings, "expected at least one missing-header finding"
+    assert all(f.exploitation_proof == "fake proof" for f in result.findings)
+
+
+@respx.mock
+async def test_run_scan_skips_exploitation_by_default(monkeypatch):
+    respx.get("https://target.test/").mock(return_value=Response(200, headers={}))
+
+    async def fake_exploit_findings(findings, ctx):
+        for finding in findings:
+            finding.exploitation_proof = "fake proof"
+
+    monkeypatch.setattr(engine_module, "exploit_findings", fake_exploit_findings)
+
+    result = await run_scan("https://target.test/", modules=["headers"], timeout=5)
+
+    assert result.findings, "expected at least one missing-header finding"
+    assert all(f.exploitation_proof is None for f in result.findings)

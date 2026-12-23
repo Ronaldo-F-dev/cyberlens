@@ -13,6 +13,7 @@ import httpx
 from cyberlens.core.attack_paths import correlate_findings
 from cyberlens.core.auth import attempt_login
 from cyberlens.core.cvss import severity_from_score
+from cyberlens.core.exploitation import exploit_findings
 from cyberlens.core.http_client import build_client
 from cyberlens.core.models import Finding, PassedControl, ScanResult
 from cyberlens.core.poc_export import generate_poc
@@ -186,6 +187,7 @@ async def run_scan(
     max_concurrency: int | None = None,
     delay: float = 0.0,
     verify: bool = True,
+    offensive: bool = False,
 ) -> ScanResult:
     """Run the selected scanner modules against `target` and return a ScanResult.
 
@@ -228,6 +230,13 @@ async def run_scan(
     `core/verification.py`) over every finding whose scanner implements
     `BaseScanner.verify()` — a handful of extra, already-sent-before requests, not a new
     attack surface. Set false to skip it (e.g. for speed on a very large scan).
+
+    `offensive`, when true (default false), runs the bounded offensive exploitation pass
+    (see `core/exploitation.py`) over every already-CONFIRMED finding a handler covers —
+    e.g. extracting the database's own version banner through a confirmed UNION-based SQL
+    injection. Off by default: this sends extra requests beyond a vanilla scan, even
+    though every handler is deliberately scoped to never touch real application/customer
+    data.
     """
     selected = modules or list(ALL_SCANNERS.keys())
     unknown = set(selected) - set(ALL_SCANNERS.keys())
@@ -293,6 +302,11 @@ async def run_scan(
             _notify(on_progress, "start", "verify")
             await verify_findings(result.findings, ctx, ALL_SCANNERS)
             _notify(on_progress, "done", "verify")
+
+        if offensive and result.findings:
+            _notify(on_progress, "start", "exploit")
+            await exploit_findings(result.findings, ctx)
+            _notify(on_progress, "done", "exploit")
 
         result.attack_paths = correlate_findings(result.findings)
 

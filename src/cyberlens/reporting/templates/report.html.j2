@@ -181,6 +181,11 @@
         <img class="evidence-screenshot" src="data:image/png;base64,{{ finding.screenshot_base64 }}" alt="Screenshot proof for {{ finding.title }}">
         {% endif %}
 
+        {% if finding.exploitation_proof %}
+        <h4>{{ t.exploitation_proof }}</h4>
+        <div class="evidence">{{ finding.exploitation_proof }}</div>
+        {% endif %}
+
         {% if finding.impact %}
         <h4>{{ t.impact }}</h4>
         <p>{{ finding.impact }}</p>

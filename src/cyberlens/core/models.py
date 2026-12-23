@@ -96,6 +96,24 @@ class Finding(BaseModel):
         "HTTP exchange that produced this finding, generated post-scan from poc_context "
         "(see core/poc_export.py). None for findings no generator covers.",
     )
+    exploit_context: dict | None = Field(
+        default=None,
+        exclude=True,
+        description="Internal-only: enough state for the bounded offensive module (see "
+        "core/exploitation.py) to replay this finding's probe with a different payload, "
+        "to demonstrate real-world impact beyond the original detection. Separate from "
+        "verify_context/poc_context because it targets a different payload shape (e.g. a "
+        "different UNION SELECT column expression) than either. None unless a handler "
+        "covers this finding's id.",
+    )
+    exploitation_proof: str | None = Field(
+        default=None,
+        description="Human-readable proof of real-world impact captured by the bounded "
+        "offensive module, only when --offensive was passed and a handler covers this "
+        "finding's id (e.g. the database engine/version extracted through a confirmed "
+        "UNION-based SQL injection). Never a real application/customer data value — see "
+        "core/exploitation.py for exactly what each handler does and does not read.",
+    )
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -306,6 +306,15 @@ _ACTIVE_FORMS_DISCLAIMER = (
     "if any of those forms perform a state-changing action."
 )
 
+_OFFENSIVE_DISCLAIMER = (
+    "[bold red]--offensive enabled:[/bold red] for findings CyberLens has already "
+    "CONFIRMED (currently: UNION-based SQL injection), it goes one bounded step further "
+    "to prove real-world impact — e.g. extracting the database's own version banner. It "
+    "never reads application/customer data, never writes/modifies/deletes anything, and "
+    "only runs against findings already proven exploitable earlier in the same scan. See "
+    "core/exploitation.py for exactly what each check does."
+)
+
 
 @app.command()
 def scan(
@@ -342,6 +351,18 @@ def scan(
         False,
         "--confirm-active-forms",
         help="Confirm real POST submissions for --active-forms (skips the interactive prompt).",
+    ),
+    offensive: bool = typer.Option(
+        False,
+        "--offensive",
+        help="For already-CONFIRMED findings, go one bounded step further to prove real "
+        "impact (currently: extract the DB version banner via a confirmed UNION-based "
+        "SQL injection). See the printed disclaimer before enabling.",
+    ),
+    confirm_offensive: bool = typer.Option(
+        False,
+        "--confirm-offensive",
+        help="Confirm bounded offensive exploitation for --offensive (skips the interactive prompt).",
     ),
     ai_summary: bool = typer.Option(
         True,
@@ -438,6 +459,14 @@ def scan(
                 console.print("[red]Aborting: active form testing not confirmed.[/red]")
                 raise typer.Exit(code=1)
 
+    if offensive:
+        console.print(_OFFENSIVE_DISCLAIMER)
+        if not confirm_offensive:
+            proceed = typer.confirm("Perform bounded offensive exploitation on confirmed findings?")
+            if not proceed:
+                console.print("[red]Aborting: offensive exploitation not confirmed.[/red]")
+                raise typer.Exit(code=1)
+
     if not target.startswith(("http://", "https://")):
         target = f"https://{target}"
 
@@ -514,6 +543,7 @@ def scan(
                 delay,
                 verify,
                 session_file,
+                offensive,
             )
         )
 
@@ -678,6 +708,7 @@ async def _scan_and_summarize(
     delay: float = 0.0,
     verify: bool = True,
     session_file: Path | None = None,
+    offensive: bool = False,
 ) -> ScanResult:
     result = await run_scan(
         target,
@@ -691,6 +722,7 @@ async def _scan_and_summarize(
         max_concurrency=max_concurrency,
         delay=delay,
         verify=verify,
+        offensive=offensive,
     )
 
     if ai_summary:

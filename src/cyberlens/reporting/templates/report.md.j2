@@ -139,6 +139,14 @@
 ![{{ finding.title|mdsafe }}](data:image/png;base64,{{ finding.screenshot_base64 }})
 
 {% endif %}
+{% if finding.exploitation_proof %}
+**{{ t.exploitation_proof }}**
+
+```
+{{ finding.exploitation_proof }}
+```
+
+{% endif %}
 {% if finding.impact %}
 **{{ t.impact }}**
 

@@ -144,6 +144,12 @@ cyberlens scan https://example.com --active-forms
 # --modules and passing --active-forms) — the active-forms confirmation still applies
 cyberlens scan https://example.com --full --confirm-authorized --confirm-active-forms
 
+# Opt into bounded offensive exploitation: for findings already CONFIRMED (currently
+# UNION-based SQL injection), go one step further and prove real impact — e.g. extract
+# the database's own version banner — instead of only proving the injection point exists.
+# Never reads application/customer data. A second, distinct confirmation is required.
+cyberlens scan https://example.com --offensive
+
 # Log in first, so the rest of the scan sees an authenticated view instead of an
 # anonymous one (pages/forms only visible when logged in, e.g. a "contribute" page
 # that shows a login gate to anonymous visitors — see below). Requires a real account
@@ -373,6 +379,25 @@ novel combinations, nothing dynamic, no LLM deciding what to try next. It's the 
 kind of correlation a human reviewing the raw finding list would make instantly, just
 automated so a long report doesn't bury it. CyberLens stays a deterministic tool, not
 an agent that decides what to do with a finding once it exists.
+
+### Bounded offensive exploitation (`--offensive`)
+
+Opt-in and off by default. When enabled, a post-scan pass (`core/exploitation.py`) looks
+at every already-CONFIRMED finding a handler covers and performs one additional scripted
+action to prove real-world impact, rather than only proving the injection point exists.
+Currently covers UNION-based SQL injection: reusing the exact column position/count the
+scan already confirmed, it extracts the database's own version banner (trying MySQL/
+MariaDB, PostgreSQL, SQLite, and Microsoft SQL Server concatenation syntax in turn) and
+attaches it as `exploitation_proof` on the finding — shown in the report and in the JSON
+output. Read-only: it never touches an application/customer data table, never writes,
+modifies, or deletes anything, and only runs against findings already proven exploitable
+earlier in the same scan. A failed attempt (wrong engine guess, network error) just
+leaves `exploitation_proof` unset — it never changes a finding's severity or verdict.
+
+Same philosophy as attack path correlation above: deterministic and scripted per finding
+type, never autonomous decision-making about what to try next. Expect this list of
+covered finding types to grow over time; see `core/exploitation.py`'s module docstring
+for exactly what each handler does and does not touch.
 
 ### Standalone PoC export
 

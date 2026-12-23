@@ -38,6 +38,7 @@ async def _fake_run_scan(
     delay=0.0,
     verify=True,
     session_file=None,
+    offensive=False,
 ):
     return _fake_scan_result()
 
@@ -128,6 +129,49 @@ def test_active_forms_confirmed_flags_proceed(tmp_path, monkeypatch):
     assert output_path.exists()
 
 
+def test_offensive_requires_extra_confirmation(monkeypatch):
+    monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
+
+    result = runner.invoke(
+        app,
+        ["scan", "https://example.invalid", "--confirm-authorized", "--offensive"],
+        input="n\n",
+    )
+
+    assert result.exit_code == 1
+    assert "Aborting: offensive exploitation not confirmed" in result.output
+
+
+def test_offensive_confirmed_flags_proceed(tmp_path, monkeypatch):
+    captured = {}
+
+    async def fake_run_scan(target, **kwargs):
+        captured["offensive"] = kwargs.get("offensive")
+        return _fake_scan_result()
+
+    monkeypatch.setattr(cli_module, "run_scan", fake_run_scan)
+    output_path = tmp_path / "report.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            "https://example.invalid",
+            "--confirm-authorized",
+            "--offensive",
+            "--confirm-offensive",
+            "--format",
+            "json",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert output_path.exists()
+    assert captured["offensive"] is True
+
+
 def test_scan_rejects_unknown_module(monkeypatch):
     monkeypatch.setattr(cli_module, "run_scan", _fake_run_scan)
 
@@ -155,6 +199,7 @@ def test_full_runs_every_module_with_active_forms(tmp_path, monkeypatch):
         delay=0.0,
         verify=True,
         session_file=None,
+        offensive=False,
     ):
         captured["modules"] = modules
         captured["active_forms"] = active_forms
@@ -417,6 +462,7 @@ def test_scan_passes_session_file_through_to_run_scan(tmp_path, monkeypatch):
         delay=0.0,
         verify=True,
         session_file=None,
+        offensive=False,
     ):
         captured["session_file"] = session_file
         return _fake_scan_result()
@@ -668,6 +714,7 @@ def test_auth_username_reads_password_from_env_var(tmp_path, monkeypatch):
         delay=0.0,
         verify=True,
         session_file=None,
+        offensive=False,
     ):
         captured["auth_username"] = auth_username
         captured["auth_password"] = auth_password
@@ -713,6 +760,7 @@ def test_auth_username_prompts_for_password_when_env_var_absent(tmp_path, monkey
         delay=0.0,
         verify=True,
         session_file=None,
+        offensive=False,
     ):
         captured["auth_password"] = auth_password
         return _fake_scan_result()
